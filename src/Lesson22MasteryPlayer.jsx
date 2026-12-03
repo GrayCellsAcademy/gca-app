@@ -1,4 +1,4 @@
-﻿import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import { saveProgress as fbSaveProgress, getProgress } from "./core/firebase";
 
 export const LESSON22_MASTERY_TOPIC_ID = "lesson22-mastery-v1";
@@ -6,6 +6,7 @@ export const FRAC_EIGHTH_DRILL_TOPIC_ID = "frac-eighth-drill-v1";
 
 const TIMER = 5;
 
+function randInt(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; }
 function randChoice(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 function shuffle(arr) { const a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 function decOk(input, correct) {
@@ -119,17 +120,38 @@ function TwoProbStreak({ genProblems, renderProblem, gradeProblem, workedSolutio
   );
 }
 
+// Repeating decimal typed with a bar: "0.08[3]" (brackets mark the barred digits) -> [num, den]
+function parseRep(str) {
+  const m = String(str || "").trim().match(/^(\d*)(?:\.(\d*))?(?:\[(\d+)\])?$/);
+  if (!m) return null;
+  const ip = m[1] || "", np = m[2] || "", rp = m[3] || "";
+  if (ip === "" && np === "" && rp === "") return null;
+  if (rp && m[2] === undefined) return null;
+  if ((ip + np + rp).length > 10) return null;
+  if (!rp) return [Number((ip + np) || "0"), Math.pow(10, np.length)];
+  return [Number(ip + np + rp) - Number((ip + np) || "0"), Math.pow(10, np.length) * (Math.pow(10, rp.length) - 1)];
+}
+
+const barStyle = { borderTop: "2px solid currentColor", paddingTop: 1 };
+function TypedNum({ text, rep }) {
+  if (!rep) return <span style={{ fontFamily: "var(--mono)" }}>{text}</span>;
+  return (
+    <span style={{ fontFamily: "var(--mono)" }}>
+      {text.slice(0, rep.s)}<span style={barStyle}>{text.slice(rep.s, rep.e)}</span>{text.slice(rep.e)}
+    </span>
+  );
+}
+
 // - Activity 1: 1/8 and 1/12 Drill -
 const DRILL_CONVS = [
-  { latex: frac(1, 8), dec: 0.125, display: "0.125", label: "1/8", alts: ["0.125"] },
-  { latex: frac(1, 12), dec: 0.08333, display: "0.08\\overline{3}", label: "1/12", alts: ["0.0833...", "0.08333...", "0.083...", "0.[083]"] },
+  { latex: frac(1, 8), rn: 1, rd: 8, display: "0.125", label: "1/8" },
+  { latex: frac(1, 12), rn: 1, rd: 12, display: "0.08\\overline{3}", label: "1/12" },
 ];
 
-function gradeDecDrillInput(input, conv) {
-  const s = String(input || "").trim().replace(/\s+/g, "");
-  if (conv.alts.some(a => s === a)) return true;
-  const v = parseFloat(s);
-  return !isNaN(v) && Math.abs(v - conv.dec) < 0.0001;
+// Exact value only: 1/12 needs the bar over the 3 (0.0833 is not 1/12)
+function gradeDecDrillInput(barred, conv) {
+  const v = parseRep(barred);
+  return !!v && v[0] * conv.rd === conv.rn * v[1];
 }
 
 function FracDrillMemorize({ onDone }) {
@@ -165,28 +187,28 @@ function FracEighthDrill({ onComplete }) {
   const [reviewCorrect, setReviewCorrect] = useState({ 0: 0, 1: 0 });
   const [currentIdx, setCurrentIdx] = useState(0);
   const [input, setInput] = useState("");
+  const [rep, setRep] = useState(null);           // {s,e}: digits under the bar
   const [feedback, setFeedback] = useState(null);
   const [timeLeft, setTimeLeft] = useState(TIMER);
+  const [round, setRound] = useState(0);          // goes up by one for every new question
+  const [finished, setFinished] = useState(false);
   const timerRef = useRef(null);
   const inputRef = useRef(null);
 
   const getRemaining = (cor, nee) => Object.keys(nee).filter(k => (cor[k] || 0) < (nee[k] || 0)).map(Number);
 
+  // One timer per question. It only runs while the question is on screen,
+  // so it never fires on the Correct/Incorrect screen.
   useEffect(() => {
-    if (phase === "memorize") return;
-    const cor = phase === "drill" ? correct : reviewCorrect;
-    const nee = phase === "drill" ? needed : reviewNeeded;
-    const rem = getRemaining(cor, nee);
-    if (rem.length === 0) {
-      if (phase === "drill") { setPhase("review"); setCurrentIdx(0); return; }
-      setTimeout(onComplete, 300); return;
-    }
+    if (phase === "memorize" || finished) return;
     clearInterval(timerRef.current); setTimeLeft(TIMER);
+    let left = TIMER;
     timerRef.current = setInterval(() => {
-      setTimeLeft(t => { if (t <= 1) { clearInterval(timerRef.current); handleTimeout(); return 0; } return t - 1; });
+      left -= 1; setTimeLeft(Math.max(left, 0));
+      if (left <= 0) { clearInterval(timerRef.current); handleTimeout(); }
     }, 1000);
     return () => clearInterval(timerRef.current);
-  }, [currentIdx, phase, JSON.stringify(correct), JSON.stringify(reviewCorrect)]);
+  }, [round, phase]);
 
   const handleTimeout = () => {
     clearInterval(timerRef.current);
@@ -195,10 +217,25 @@ function FracEighthDrill({ onComplete }) {
     else setReviewNeeded(prev => ({ ...prev, [currentIdx]: (prev[currentIdx] || 1) + 1 }));
   };
 
+  // Bar button: bar the highlighted digits; with nothing highlighted, bar the last digit.
+  // Pressing it again with nothing highlighted removes the bar.
+  const applyBar = () => {
+    const el = inputRef.current; if (!el) return;
+    const s = el.selectionStart, e = el.selectionEnd;
+    if (s != null && e != null && s < e) {
+      if (/^\d+$/.test(input.slice(s, e))) setRep({ s, e });
+      return;
+    }
+    if (rep) { setRep(null); return; }
+    if (/\d$/.test(input)) setRep({ s: input.length - 1, e: input.length });
+  };
+
   const handleSubmit = () => {
+    if (feedback) return;
     clearInterval(timerRef.current);
     const cv = DRILL_CONVS[currentIdx];
-    const ok = gradeDecDrillInput(input, cv);
+    const barred = rep ? input.slice(0, rep.s) + "[" + input.slice(rep.s, rep.e) + "]" + input.slice(rep.e) : input;
+    const ok = gradeDecDrillInput(barred, cv);
     setFeedback({ correct: ok, display: cv.display });
     if (ok) {
       if (phase === "drill") setCorrect(prev => ({ ...prev, [currentIdx]: (prev[currentIdx] || 0) + 1 }));
@@ -210,16 +247,22 @@ function FracEighthDrill({ onComplete }) {
   };
 
   const handleNext = () => {
-    setFeedback(null); setInput("");
     const cor = phase === "drill" ? correct : reviewCorrect;
     const nee = phase === "drill" ? needed : reviewNeeded;
     const rem = getRemaining(cor, nee);
-    if (rem.length === 0) return;
-    setCurrentIdx(randChoice(rem));
+    setFeedback(null); setInput(""); setRep(null);
+    if (rem.length === 0) {
+      if (phase === "drill") { setPhase("review"); setCurrentIdx(randInt(0, 1)); setRound(r => r + 1); }
+      else { setFinished(true); onComplete(); }
+      return;
+    }
+    setCurrentIdx(randChoice(rem)); setRound(r => r + 1);
     setTimeout(() => inputRef.current?.focus(), 80);
   };
 
-  if (phase === "memorize") return <FracDrillMemorize onDone={() => { setPhase("drill"); setCurrentIdx(0); }} />;
+  if (phase === "memorize") return <FracDrillMemorize onDone={() => { setPhase("drill"); setCurrentIdx(randInt(0, 1)); }} />;
+
+  if (finished) return <div style={{ textAlign: "center", fontSize: 22, fontWeight: 800, color: "var(--green)", padding: 20 }}>Drill complete!</div>;
 
   const pct = (timeLeft / TIMER) * 100;
   const col = timeLeft <= 2 ? "var(--red)" : timeLeft <= 3 ? "var(--amber)" : "var(--green)";
@@ -242,19 +285,42 @@ function FracEighthDrill({ onComplete }) {
         </div>
       </div>
       <KaTeXBlock expr={`${cv.latex} = ?`} />
+      <div style={{ fontSize: 17, color: "var(--text3)", marginBottom: 10, textAlign: "center" }}>
+        If the decimal repeats, type the digits once, then press the{" "}
+        <span style={{ fontFamily: "var(--mono)", fontWeight: 900, display: "inline-block", lineHeight: 1.1, ...barStyle }}>abc</span>{" "}
+        button to put the bar over the last digit (or highlight the digits to bar first).
+      </div>
       {feedback ? (
         <div style={{ textAlign: "center", marginTop: 10 }}>
           <div style={{ fontSize: 22, fontWeight: 800, color: feedback.correct ? "var(--green)" : "var(--red)", marginBottom: 10 }}>{feedback.correct ? "Correct!" : "Incorrect"}</div>
           {!feedback.correct && <div style={{ fontSize: 20, color: "var(--text2)", marginBottom: 14 }}>Answer: <KaTeX expr={feedback.display} /></div>}
-          <button className="btn btn-primary" style={{ width: "100%", fontSize: 20 }} onClick={handleNext}>Next</button>
+          <button className="btn btn-primary" style={{ width: "100%", fontSize: 20 }} onClick={handleNext}>
+            {phase === "review" && feedback.correct && getRemaining(cor, nee).length === 0 ? "Finish" : "Next"}
+          </button>
         </div>
       ) : (
-        <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
-          <input ref={inputRef} value={input} onChange={e => setInput(e.target.value)}
-            onKeyDown={e => e.key === "Enter" && input.trim() && handleSubmit()}
-            placeholder="decimal" autoFocus
-            style={{ textAlign: "center", fontSize: 22, fontFamily: "var(--mono)", fontWeight: 700, padding: "10px", width: 200 }} />
-          <button className="btn btn-primary" style={{ fontSize: 20, padding: "10px 20px" }} onClick={handleSubmit} disabled={!input.trim()}>OK</button>
+        <div>
+          <div style={{ display: "flex", gap: 8, justifyContent: "center", alignItems: "center" }}>
+            <input ref={inputRef} value={input} maxLength={10}
+              onChange={e => { setInput(e.target.value.replace(/[^0-9.]/g, "")); setRep(null); }}
+              onKeyDown={e => e.key === "Enter" && input.trim() && handleSubmit()}
+              placeholder="decimal" inputMode="decimal" autoFocus
+              style={{ textAlign: "center", fontSize: 22, fontFamily: "var(--mono)", fontWeight: 700, padding: "10px", width: 160, minWidth: 0 }} />
+            <button type="button" title="Mark repeating digits"
+              onMouseDown={e => e.preventDefault()} onClick={applyBar}
+              style={{ padding: "10px 14px", fontSize: 20, fontFamily: "var(--mono)", fontWeight: 900,
+                border: "2px solid " + (rep ? "var(--blue)" : "var(--border2)"), borderRadius: "var(--radius-sm)",
+                background: rep ? "rgba(59,130,246,0.15)" : "var(--surface)", color: "var(--text)", cursor: "pointer" }}>
+              <span style={barStyle}>abc</span>
+            </button>
+            <button className="btn btn-primary" style={{ fontSize: 20, padding: "10px 20px" }}
+              onMouseDown={e => { e.preventDefault(); if (input.trim()) handleSubmit(); }} disabled={!input.trim()}>OK</button>
+          </div>
+          {rep && (
+            <div style={{ textAlign: "center", marginTop: 8, fontSize: 24, fontWeight: 800, color: "var(--blue)" }}>
+              Your answer: <TypedNum text={input} rep={rep} />
+            </div>
+          )}
         </div>
       )}
     </div>
