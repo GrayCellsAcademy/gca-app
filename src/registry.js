@@ -48,6 +48,7 @@ import Lesson22WarmupPlayer from "./Lesson22WarmupPlayer";
 import ExtraCredit22Player from "./ExtraCredit22Player";
 import Lesson23WarmupPlayer from "./Lesson23WarmupPlayer";
 import ExtraCredit23Player from "./ExtraCredit23Player";
+import SemesterSurveyPlayer from "./SemesterSurveyPlayer";
 import ReviewHomework from "./ReviewHomework";
 import Lesson02MasteryPlayer from "./Lesson02MasteryPlayer";
 import SubtractionTablesPlayer from "./SubtractionTablesPlayer";
@@ -426,6 +427,13 @@ export const TOPICS = {
     description: "Percent of a percent and fraction of a percent word problems.",
     subject: "math", gradeLevel: "6+", icon: "", type: "mastery", status: "published", order: 48,
     Player: ExtraCredit23Player,
+  },
+  "semester-survey-fall2026-v1": {
+    id: "semester-survey-fall2026-v1",
+    title: "End-of-Semester Survey",
+    description: "Nine short questions about the warmups, classwork, extra credit and the GCA website.",
+    subject: "math", gradeLevel: "6+", icon: "", type: "mastery", status: "published", order: 49,
+    Player: SemesterSurveyPlayer,
   },
   "lesson02-mastery-v1": {
     id: "lesson02-mastery-v1",
