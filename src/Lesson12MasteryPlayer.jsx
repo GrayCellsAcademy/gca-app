@@ -1,5 +1,7 @@
 ﻿import { useState, useEffect, useRef } from "react";
-import { saveProgress as fbSaveProgress, getProgress } from "./core/firebase";
+import { saveProgress as fbSaveProgress, getProgress, getUser } from "./core/firebase";
+import useActivityTracking from "./core/useActivityTracking";
+import FactDrill, { squareFacts, cubeFacts, timesFacts, divisionFacts } from "./FactDrill";
 
 export const LESSON12_MASTERY_TOPIC_ID = "lesson12-mastery-v1";
 export const PERFECT_SQUARES_12_TOPIC_ID = "perfect-squares-12-v1";
@@ -128,10 +130,10 @@ const SQUARES = [
 ];
 const SQUARE_TIMER = 5;
 
-function PerfectSquaresPlayer({ user, onComplete }) {
+function PerfectSquaresPlayer({ user, onComplete, timerDisabled = false }) {
   const [phase, setPhase] = useState(1); // 1=memorize, 2=drill, 3=review
   if (phase === 1) return <SquaresPhase1 onDone={() => setPhase(2)} />;
-  if (phase === 2) return <SquaresPhase2 onAllMastered={() => setPhase(3)} />;
+  if (phase === 2) return <FactDrill newFacts={squareFacts(11, 15)} reviewFacts={[...timesFacts([6, 7, 8, 9]), ...divisionFacts([6, 7, 8, 9])]} timer={SQUARE_TIMER} timerDisabled={timerDisabled} reviewLabel={"\u00d76-\u00d79 and \u00f76-\u00f79"} onDone={() => setPhase(3)} />;
   return <SquaresReview onComplete={onComplete} />;
 }
 
@@ -148,7 +150,7 @@ function SquaresPhase1({ onDone }) {
       <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 20 }}>
         {SQUARES.map(s => (
           <div key={s.base} style={{ background: "var(--bg2)", borderRadius: "var(--radius-sm)", padding: "10px 16px", fontSize: 24, fontWeight: 800, fontFamily: "var(--mono)", textAlign: "center" }}>
-            {s.base}- = {s.sq}
+            {s.base}{"\u00b2"} = {s.sq}
           </div>
         ))}
       </div>
@@ -173,99 +175,6 @@ function SquaresPhase1({ onDone }) {
         onClick={() => { if (idx + 1 < SQUARES.length) setIdx(i => i + 1); else setDone(true); }}>
         {idx + 1 < SQUARES.length ? "Next" : "Done"}
       </button>
-    </div>
-  );
-}
-
-function SquaresPhase2({ onAllMastered }) {
-  const [masteredMap, setMasteredMap] = useState({});
-  const [correct, setCorrect] = useState({});
-  const [wrong, setWrong] = useState({});
-  const remaining = SQUARES.filter(s => (masteredMap[s.base] || 0) < STREAK2);
-  const [current, setCurrent] = useState(() => randChoice(SQUARES));
-  const [input, setInput] = useState("");
-  const [feedback, setFeedback] = useState(null);
-  const [timeLeft, setTimeLeft] = useState(SQUARE_TIMER);
-  const timerRef = useRef(null);
-  const inputRef = useRef(null);
-
-  const nextQuestion = () => {
-    // Update masteredMap if this question was mastered
-    let newMasteredMap = masteredMap;
-    if (feedback?.mastered) {
-      newMasteredMap = { ...masteredMap, [feedback.base]: (masteredMap[feedback.base] || 0) + 1 };
-      setMasteredMap(newMasteredMap);
-    }
-    const rem = SQUARES.filter(s => (newMasteredMap[s.base] || 0) < STREAK2);
-    if (rem.length === 0) { onAllMastered(); return; }
-    setCurrent(randChoice(rem));
-    setInput(""); setFeedback(null); setTimeLeft(SQUARE_TIMER);
-    setTimeout(() => inputRef.current?.focus(), 80);
-  };
-
-  useEffect(() => {
-    clearInterval(timerRef.current);
-    timerRef.current = setInterval(() => {
-      setTimeLeft(t => {
-        if (t <= 1) { clearInterval(timerRef.current); handleTimeout(); return 0; }
-        return t - 1;
-      });
-    }, 1000);
-    return () => clearInterval(timerRef.current);
-  }, [current]);
-
-  const handleTimeout = () => {
-    clearInterval(timerRef.current);
-    setFeedback({ correct: false, timeout: true });
-    setWrong(prev => ({ ...prev, [current.base]: (prev[current.base] || 0) + 1 }));
-  };
-
-  const handleSubmit = () => {
-    clearInterval(timerRef.current);
-    const isCorrect = parseInt(input) === current.sq;
-    let mastered = false;
-    if (isCorrect) {
-      const newCorrect = (correct[current.base] || 0) + 1;
-      const needed = STREAK2 + (wrong[current.base] || 0);
-      setCorrect(prev => ({ ...prev, [current.base]: newCorrect }));
-      if (newCorrect >= needed) mastered = true;
-    } else {
-      setWrong(prev => ({ ...prev, [current.base]: (prev[current.base] || 0) + 1 }));
-    }
-    setFeedback({ correct: isCorrect, mastered, base: current.base });
-  };
-
-  const pct = (timeLeft / SQUARE_TIMER) * 100;
-  const color = timeLeft <= 2 ? "var(--red)" : timeLeft <= 3 ? "var(--amber)" : "var(--green)";
-
-  return (
-    <div>
-      <div style={{ marginBottom: 10 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 20, color: "var(--text3)", marginBottom: 4 }}>
-          <span>Time</span><span style={{ fontWeight: 700, color }}>{timeLeft}s</span>
-        </div>
-        <div style={{ height: 6, background: "var(--surface2)", borderRadius: 99, overflow: "hidden" }}>
-          <div style={{ height: "100%", width: pct + "%", background: color, borderRadius: 99, transition: "width 0.9s linear" }} />
-        </div>
-      </div>
-      <div style={{ fontSize: 20, color: "var(--text3)", marginBottom: 6, textAlign: "center" }}>
-        Mastered: {SQUARES.filter(s => (masteredMap[s.base] || 0) >= STREAK2).length} / {SQUARES.length}
-      </div>
-      <KaTeXBlock expr={`${current.base}^2 = \;?`} />
-      {feedback ? (
-        <FeedbackBanner correct={feedback.correct}
-          message={`${current.base}\u00b2 = ${current.sq}`}
-          onNext={nextQuestion} nextLabel="Next Problem" />
-      ) : (
-        <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
-          <input ref={inputRef} value={input} onChange={e => setInput(e.target.value)}
-            onKeyDown={e => e.key === "Enter" && input.trim() && handleSubmit()}
-            placeholder="Enter answer" autoFocus
-            style={{ textAlign: "center", fontSize: 24, fontFamily: "var(--mono)", fontWeight: 800, padding: "10px", width: 180 }} />
-          <button className="btn btn-primary" style={{ fontSize: 20, padding: "10px 20px" }}
-            onClick={handleSubmit} disabled={!input.trim()}>OK</button>
-        </div>
-      )}
     </div>
   );
 }
@@ -297,7 +206,7 @@ function SquaresReview({ onComplete }) {
   return (
     <div>
       <div style={{ fontSize: 20, color: "var(--text2)", marginBottom: 8, textAlign: "center" }}>Cumulative Review - {queue.length} remaining</div>
-      <KaTeXBlock expr={`${current.base}^2 = \;?`} />
+      <KaTeXBlock expr={`${current.base}^2 = \\;?`} />
       {feedback ? (
         <FeedbackBanner correct={feedback.correct}
           message={feedback.correct ? null : `${current.base}\u00b2 = ${current.sq}`}
@@ -999,6 +908,9 @@ export default function Lesson12MasteryPlayer({ user, topic, onHome }) {
 // -- Standalone Perfect Squares Player (separate registry entry) --
 export function PerfectSquares12Player({ user, topic, onHome }) {
   const topicId = topic?.id || PERFECT_SQUARES_12_TOPIC_ID;
+  useActivityTracking(user, PERFECT_SQUARES_12_TOPIC_ID, "Perfect Squares (11-15)");
+  const [timerDisabled, setTimerDisabled] = useState(user?.timerDisabled || false);
+  useEffect(() => { getUser(user.id).then(u => setTimerDisabled(!!u?.timerDisabled)).catch(() => {}); }, []);
   const [loading, setLoading] = useState(true);
   const [completed, setCompleted] = useState(false);
 
@@ -1043,7 +955,7 @@ export function PerfectSquares12Player({ user, topic, onHome }) {
           <button className="btn btn-ghost btn-sm" onClick={onHome}>Back</button>
         </div>
         <div className="card">
-          <PerfectSquaresPlayer user={user} onComplete={handleComplete} />
+          <PerfectSquaresPlayer user={user} timerDisabled={timerDisabled} onComplete={handleComplete} />
         </div>
       </div>
     </div>

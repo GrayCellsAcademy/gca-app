@@ -1,5 +1,7 @@
 ﻿import { useState, useEffect, useRef } from "react";
-import { saveProgress as fbSaveProgress, getProgress } from "./core/firebase";
+import { saveProgress as fbSaveProgress, getProgress, getUser } from "./core/firebase";
+import useActivityTracking from "./core/useActivityTracking";
+import FactDrill, { squareFacts, cubeFacts, timesFacts, divisionFacts } from "./FactDrill";
 
 export const LESSON13_MASTERY_TOPIC_ID = "lesson13-mastery-v1";
 export const PERFECT_SQUARES_13_TOPIC_ID = "perfect-squares-13-v1";
@@ -62,10 +64,10 @@ const SQUARES_11_15 = [
 ];
 const ALL_SQUARES_11_20 = [...SQUARES_11_15, ...SQUARES_16_20];
 
-function PerfectSquaresPlayer16to20({ onComplete }) {
+function PerfectSquaresPlayer16to20({ onComplete, timerDisabled = false }) {
   const [phase, setPhase] = useState(1); // 1=memorize, 2=drill, 3=review
   if (phase === 1) return <SquaresPhase1 squares={SQUARES_16_20} onDone={() => setPhase(2)} />;
-  if (phase === 2) return <SquaresPhase2 squares={SQUARES_16_20} onAllMastered={() => setPhase(3)} />;
+  if (phase === 2) return <FactDrill newFacts={squareFacts(16, 20)} reviewFacts={[...squareFacts(11, 15), ...timesFacts([6, 7, 8, 9]), ...divisionFacts([6, 7, 8, 9])]} timer={SQUARE_TIMER} timerDisabled={timerDisabled} reviewLabel={"squares 11-15, \u00d76-\u00d79 and \u00f76-\u00f79"} onDone={() => setPhase(3)} />;
   return <SquaresReview squares={ALL_SQUARES_11_20} onComplete={onComplete} />;
 }
 
@@ -81,7 +83,7 @@ function SquaresPhase1({ squares, onDone }) {
       <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 20 }}>
         {squares.map(s => (
           <div key={s.base} style={{ background: "var(--bg2)", borderRadius: "var(--radius-sm)", padding: "10px 16px", fontSize: 24, fontWeight: 800, fontFamily: "var(--mono)", textAlign: "center" }}>
-            {s.base}- = {s.sq}
+            {s.base}{"\u00b2"} = {s.sq}
           </div>
         ))}
       </div>
@@ -97,103 +99,11 @@ function SquaresPhase1({ squares, onDone }) {
   return (
     <div style={{ textAlign: "center" }}>
       <div style={{ fontSize: 20, color: "var(--text2)", marginBottom: 8 }}>Square {idx + 1} of {squares.length}</div>
-      <div style={{ fontSize: 36, fontWeight: 900, fontFamily: "var(--mono)", marginBottom: 20 }}>{square.base}- = {square.sq}</div>
+      <div style={{ fontSize: 36, fontWeight: 900, fontFamily: "var(--mono)", marginBottom: 20 }}>{square.base}{"\u00b2"} = {square.sq}</div>
       <button className="btn btn-primary" style={{ width: "100%", fontSize: 20 }}
         onClick={() => { if (idx + 1 < squares.length) setIdx(i => i + 1); else setDone(true); }}>
         {idx + 1 < squares.length ? "Next" : "Done"}
       </button>
-    </div>
-  );
-}
-
-function SquaresPhase2({ squares, onAllMastered }) {
-  const [masteredMap, setMasteredMap] = useState({});
-  const [correct, setCorrect] = useState({});
-  const [wrong, setWrong] = useState({});
-  const [current, setCurrent] = useState(() => randChoice(squares));
-  const [input, setInput] = useState("");
-  const [feedback, setFeedback] = useState(null);
-  const [timeLeft, setTimeLeft] = useState(SQUARE_TIMER);
-  const timerRef = useRef(null);
-  const inputRef = useRef(null);
-
-  const startTimer = () => {
-    clearInterval(timerRef.current);
-    timerRef.current = setInterval(() => {
-      setTimeLeft(t => {
-        if (t <= 1) { clearInterval(timerRef.current); handleTimeout(); return 0; }
-        return t - 1;
-      });
-    }, 1000);
-  };
-
-  useEffect(() => { startTimer(); return () => clearInterval(timerRef.current); }, [current]);
-
-  const handleTimeout = () => {
-    clearInterval(timerRef.current);
-    setWrong(prev => ({ ...prev, [current.base]: (prev[current.base] || 0) + 1 }));
-    setFeedback({ correct: false, mastered: false, base: current.base, timeout: true });
-  };
-
-  const handleSubmit = () => {
-    clearInterval(timerRef.current);
-    const isCorrect = parseInt(input) === current.sq;
-    let mastered = false;
-    if (isCorrect) {
-      const newCorrect = (correct[current.base] || 0) + 1;
-      const needed = STREAK2 + (wrong[current.base] || 0);
-      setCorrect(prev => ({ ...prev, [current.base]: newCorrect }));
-      if (newCorrect >= needed) mastered = true;
-    } else {
-      setWrong(prev => ({ ...prev, [current.base]: (prev[current.base] || 0) + 1 }));
-    }
-    setFeedback({ correct: isCorrect, mastered, base: current.base });
-  };
-
-  const nextQuestion = () => {
-    let newMastered = masteredMap;
-    if (feedback?.mastered) {
-      newMastered = { ...masteredMap, [feedback.base]: true };
-      setMasteredMap(newMastered);
-    }
-    const rem = squares.filter(s => !newMastered[s.base]);
-    if (rem.length === 0) { onAllMastered(); return; }
-    setCurrent(randChoice(rem));
-    setInput(""); setFeedback(null); setTimeLeft(SQUARE_TIMER);
-    setTimeout(() => inputRef.current?.focus(), 80);
-  };
-
-  const pct = (timeLeft / SQUARE_TIMER) * 100;
-  const color = timeLeft <= 4 ? "var(--red)" : timeLeft <= 7 ? "var(--amber)" : "var(--green)";
-
-  return (
-    <div>
-      <div style={{ marginBottom: 10 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 20, color: "var(--text3)", marginBottom: 4 }}>
-          <span>Time</span><span style={{ fontWeight: 700, color }}>{timeLeft}s</span>
-        </div>
-        <div style={{ height: 6, background: "var(--surface2)", borderRadius: 99, overflow: "hidden" }}>
-          <div style={{ height: "100%", width: pct + "%", background: color, borderRadius: 99, transition: "width 0.9s linear" }} />
-        </div>
-      </div>
-      <div style={{ fontSize: 19, color: "var(--text3)", marginBottom: 6, textAlign: "center" }}>
-        Mastered: {Object.keys(masteredMap).length}/{squares.length}
-      </div>
-      <div style={{ textAlign: "center", fontSize: 36, fontWeight: 900, fontFamily: "var(--mono)", marginBottom: 16 }}>{current.base}- = ?</div>
-      {feedback ? (
-        <FeedbackBanner correct={feedback.correct}
-          message={`${current.base}- = ${current.sq}`}
-          onNext={nextQuestion} />
-      ) : (
-        <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
-          <input ref={inputRef} value={input} onChange={e => setInput(e.target.value)}
-            onKeyDown={e => e.key === "Enter" && input.trim() && handleSubmit()}
-            placeholder="Enter answer" autoFocus
-            style={{ textAlign: "center", fontSize: 24, fontFamily: "var(--mono)", fontWeight: 800, padding: "10px", width: 180 }} />
-          <button className="btn btn-primary" style={{ fontSize: 20, padding: "10px 20px" }}
-            onClick={handleSubmit} disabled={!input.trim()}>OK</button>
-        </div>
-      )}
     </div>
   );
 }
@@ -229,12 +139,12 @@ function SquaresReview({ squares, onComplete }) {
   return (
     <div>
       <div style={{ fontSize: 20, color: "var(--text2)", marginBottom: 8, textAlign: "center" }}>
-        Cumulative Review (11--20-) - {queue.length} remaining
+        Cumulative Review (11{"\u00b2"}-20{"\u00b2"}) - {queue.length} remaining
       </div>
-      <div style={{ textAlign: "center", fontSize: 36, fontWeight: 900, fontFamily: "var(--mono)", marginBottom: 16 }}>{current.base}- = ?</div>
+      <div style={{ textAlign: "center", fontSize: 36, fontWeight: 900, fontFamily: "var(--mono)", marginBottom: 16 }}>{current.base}{"\u00b2"} = ?</div>
       {feedback ? (
         <FeedbackBanner correct={feedback.correct}
-          message={`${current.base}- = ${current.sq}`}
+          message={`${current.base}{"\u00b2"} = ${current.sq}`}
           onNext={handleNext} />
       ) : (
         <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
@@ -678,6 +588,9 @@ export default function Lesson13MasteryPlayer({ user, topic, onHome }) {
 // - Standalone Perfect Squares 16-20 Player -
 export function PerfectSquares13Player({ user, topic, onHome }) {
   const topicId = topic?.id || PERFECT_SQUARES_13_TOPIC_ID;
+  useActivityTracking(user, PERFECT_SQUARES_13_TOPIC_ID, "Perfect Squares (16-20)");
+  const [timerDisabled, setTimerDisabled] = useState(user?.timerDisabled || false);
+  useEffect(() => { getUser(user.id).then(u => setTimerDisabled(!!u?.timerDisabled)).catch(() => {}); }, []);
   const [loading, setLoading] = useState(true);
   const [completed, setCompleted] = useState(false);
 
@@ -719,7 +632,7 @@ export function PerfectSquares13Player({ user, topic, onHome }) {
           <button className="btn btn-ghost btn-sm" onClick={onHome}>Back</button>
         </div>
         <div className="card">
-          <PerfectSquaresPlayer16to20 onComplete={handleComplete} />
+          <PerfectSquaresPlayer16to20 timerDisabled={timerDisabled} onComplete={handleComplete} />
         </div>
       </div>
     </div>

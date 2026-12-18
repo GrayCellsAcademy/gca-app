@@ -1,5 +1,7 @@
 ﻿import { useState, useEffect, useRef } from "react";
-import { saveProgress as fbSaveProgress, getProgress } from "./core/firebase";
+import { saveProgress as fbSaveProgress, getProgress, getUser } from "./core/firebase";
+import useActivityTracking from "./core/useActivityTracking";
+import FactDrill, { squareFacts, cubeFacts, timesFacts, divisionFacts } from "./FactDrill";
 
 export const LESSON15_MASTERY_TOPIC_ID = "lesson15-mastery-v1";
 export const PERFECT_CUBES_2_TOPIC_ID = "perfect-cubes-2-v1";
@@ -138,7 +140,7 @@ function MixedInput({ onSubmit, submitted }) {
           onMouseDown={e => { e.preventDefault(); submitText(); }} disabled={submitted || !textVal.trim()}>OK</button>
       </div>
       <button className="btn btn-ghost btn-sm" style={{ width: "100%", fontSize: 18 }} onClick={() => setMode("visual")}>
-        Enter as mixed number &nbsp;<span style={{ fontFamily: "var(--mono)", fontWeight: 900 }}>2 -/-</span>
+        Enter as mixed number &nbsp;<span style={{ fontFamily: "var(--mono)", fontWeight: 900 }}>2 a/b</span>
       </button>
     </div>
   );
@@ -166,10 +168,10 @@ const CUBES_6_10 = [{ b: 6, c: 216 }, { b: 7, c: 343 }, { b: 8, c: 512 }, { b: 9
 const CUBES_1_5 = [{ b: 1, c: 1 }, { b: 2, c: 8 }, { b: 3, c: 27 }, { b: 4, c: 64 }, { b: 5, c: 125 }];
 const ALL_CUBES = [...CUBES_1_5, ...CUBES_6_10];
 
-function PerfectCubesPlayer2({ onComplete }) {
+function PerfectCubesPlayer2({ onComplete, timerDisabled = false }) {
   const [phase, setPhase] = useState(1);
   if (phase === 1) return <CubesPhase1 cubes={CUBES_6_10} onDone={() => setPhase(2)} />;
-  if (phase === 2) return <CubesPhase2 cubes={CUBES_6_10} onAllMastered={() => setPhase(3)} />;
+  if (phase === 2) return <FactDrill newFacts={cubeFacts(6, 10)} reviewFacts={[...cubeFacts(1, 5), ...squareFacts(11, 20)]} timer={CUBE_TIMER} timerDisabled={timerDisabled} reviewLabel={"cubes 1-5 and squares 11-20"} onDone={() => setPhase(3)} />;
   return <CubesReview cubes={ALL_CUBES} onComplete={onComplete} />;
 }
 
@@ -182,7 +184,7 @@ function CubesPhase1({ cubes, onDone }) {
     <div style={{ textAlign: "center" }}>
       <div style={{ fontSize: 20, color: "var(--text2)", marginBottom: 16 }}>Memorize the perfect cubes 6-10 in order.</div>
       <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 20 }}>
-        {cubes.map(c => <div key={c.b} style={{ background: "var(--bg2)", borderRadius: "var(--radius-sm)", padding: "10px 16px", fontSize: 24, fontWeight: 800, fontFamily: "var(--mono)", textAlign: "center" }}>{c.b}- = {c.c}</div>)}
+        {cubes.map(c => <div key={c.b} style={{ background: "var(--bg2)", borderRadius: "var(--radius-sm)", padding: "10px 16px", fontSize: 24, fontWeight: 800, fontFamily: "var(--mono)", textAlign: "center" }}>{c.b}{"\u00b3"} = {c.c}</div>)}
       </div>
       <button className="btn btn-primary" style={{ width: "100%", fontSize: 20 }} onClick={() => setStarted(true)}>Start Reciting</button>
     </div>
@@ -196,93 +198,11 @@ function CubesPhase1({ cubes, onDone }) {
   return (
     <div style={{ textAlign: "center" }}>
       <div style={{ fontSize: 20, color: "var(--text2)", marginBottom: 8 }}>Cube {idx + 1} of {cubes.length}</div>
-      <div style={{ fontSize: 36, fontWeight: 900, fontFamily: "var(--mono)", marginBottom: 20 }}>{cube.b}- = {cube.c}</div>
+      <div style={{ fontSize: 36, fontWeight: 900, fontFamily: "var(--mono)", marginBottom: 20 }}>{cube.b}{"\u00b3"} = {cube.c}</div>
       <button className="btn btn-primary" style={{ width: "100%", fontSize: 20 }}
         onClick={() => { if (idx + 1 < cubes.length) setIdx(i => i + 1); else setDone(true); }}>
         {idx + 1 < cubes.length ? "Next" : "Done"}
       </button>
-    </div>
-  );
-}
-
-function CubesPhase2({ cubes, onAllMastered }) {
-  const [masteredMap, setMasteredMap] = useState({});
-  const [correct, setCorrect] = useState({});
-  const [wrong, setWrong] = useState({});
-  const [current, setCurrent] = useState(() => randChoice(cubes));
-  const [input, setInput] = useState("");
-  const [feedback, setFeedback] = useState(null);
-  const [timeLeft, setTimeLeft] = useState(CUBE_TIMER);
-  const timerRef = useRef(null);
-  const inputRef = useRef(null);
-
-  useEffect(() => {
-    clearInterval(timerRef.current);
-    timerRef.current = setInterval(() => {
-      setTimeLeft(t => {
-        if (t <= 1) { clearInterval(timerRef.current); handleTimeout(); return 0; }
-        return t - 1;
-      });
-    }, 1000);
-    return () => clearInterval(timerRef.current);
-  }, [current]);
-
-  const handleTimeout = () => {
-    clearInterval(timerRef.current);
-    setWrong(prev => ({ ...prev, [current.b]: (prev[current.b] || 0) + 1 }));
-    setFeedback({ correct: false, mastered: false, base: current.b });
-  };
-
-  const handleSubmit = () => {
-    clearInterval(timerRef.current);
-    const isCorrect = parseInt(input) === current.c;
-    let mastered = false;
-    if (isCorrect) {
-      const nc = (correct[current.b] || 0) + 1;
-      const needed = 2 + (wrong[current.b] || 0);
-      setCorrect(prev => ({ ...prev, [current.b]: nc }));
-      if (nc >= needed) mastered = true;
-    } else {
-      setWrong(prev => ({ ...prev, [current.b]: (prev[current.b] || 0) + 1 }));
-    }
-    setFeedback({ correct: isCorrect, mastered, base: current.b });
-  };
-
-  const nextQuestion = () => {
-    let nm = masteredMap;
-    if (feedback?.mastered) { nm = { ...masteredMap, [feedback.base]: true }; setMasteredMap(nm); }
-    const rem = cubes.filter(c => !nm[c.b]);
-    if (rem.length === 0) { onAllMastered(); return; }
-    setCurrent(randChoice(rem));
-    setInput(""); setFeedback(null); setTimeLeft(CUBE_TIMER);
-    setTimeout(() => inputRef.current?.focus(), 80);
-  };
-
-  const pct = (timeLeft / CUBE_TIMER) * 100;
-  const color = timeLeft <= 2 ? "var(--red)" : timeLeft <= 3 ? "var(--amber)" : "var(--green)";
-
-  return (
-    <div>
-      <div style={{ marginBottom: 10 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 20, color: "var(--text3)", marginBottom: 4 }}>
-          <span>Time</span><span style={{ fontWeight: 700, color }}>{timeLeft}s</span>
-        </div>
-        <div style={{ height: 6, background: "var(--surface2)", borderRadius: 99, overflow: "hidden" }}>
-          <div style={{ height: "100%", width: pct + "%", background: color, borderRadius: 99, transition: "width 0.9s linear" }} />
-        </div>
-      </div>
-      <div style={{ fontSize: 19, color: "var(--text3)", marginBottom: 6, textAlign: "center" }}>Mastered: {Object.keys(masteredMap).length}/{cubes.length}</div>
-      <div style={{ textAlign: "center", fontSize: 36, fontWeight: 900, fontFamily: "var(--mono)", marginBottom: 16 }}>{current.b}- = ?</div>
-      {feedback ? (
-        <FeedbackBanner correct={feedback.correct} message={`${current.b}- = ${current.c}`} onNext={nextQuestion} />
-      ) : (
-        <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
-          <input ref={inputRef} value={input} onChange={e => setInput(e.target.value)}
-            onKeyDown={e => e.key === "Enter" && input.trim() && handleSubmit()} placeholder="Enter answer" autoFocus
-            style={{ textAlign: "center", fontSize: 24, fontFamily: "var(--mono)", fontWeight: 800, padding: "10px", width: 180 }} />
-          <button className="btn btn-primary" style={{ fontSize: 20, padding: "10px 20px" }} onClick={handleSubmit} disabled={!input.trim()}>OK</button>
-        </div>
-      )}
     </div>
   );
 }
@@ -303,10 +223,10 @@ function CubesReview({ cubes, onComplete }) {
   };
   return (
     <div>
-      <div style={{ fontSize: 20, color: "var(--text2)", marginBottom: 8, textAlign: "center" }}>Cumulative Review (1--10-) - {queue.length} remaining</div>
-      <div style={{ textAlign: "center", fontSize: 36, fontWeight: 900, fontFamily: "var(--mono)", marginBottom: 16 }}>{current.b}- = ?</div>
+      <div style={{ fontSize: 20, color: "var(--text2)", marginBottom: 8, textAlign: "center" }}>Cumulative Review (1{"\u00b3"}-10{"\u00b3"}) - {queue.length} remaining</div>
+      <div style={{ textAlign: "center", fontSize: 36, fontWeight: 900, fontFamily: "var(--mono)", marginBottom: 16 }}>{current.b}{"\u00b3"} = ?</div>
       {feedback ? (
-        <FeedbackBanner correct={feedback.correct} message={`${current.b}- = ${current.c}`} onNext={handleNext} />
+        <FeedbackBanner correct={feedback.correct} message={`${current.b}{"\u00b3"} = ${current.c}`} onNext={handleNext} />
       ) : (
         <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
           <input ref={ref} value={input} onChange={e => setInput(e.target.value)}
@@ -500,7 +420,7 @@ function RowMixedInput({ value, onChange }) {
       <input value={value} onChange={e => onChange(e.target.value)} placeholder="e.g. 2 1/3"
         style={{ textAlign: "center", fontSize: 20, fontFamily: "var(--mono)", fontWeight: 700, padding: "6px 10px", flex: 1, borderRadius: "var(--radius-sm)", border: "1px solid var(--border)", background: "var(--surface)" }} />
       <button className="btn btn-ghost btn-sm" style={{ fontSize: 15, whiteSpace: "nowrap" }} onClick={() => setMode("visual")}>
-        <span style={{ fontFamily: "var(--mono)", fontWeight: 900 }}>2 -/-</span>
+        <span style={{ fontFamily: "var(--mono)", fontWeight: 900 }}>2 a/b</span>
       </button>
     </div>
   );
@@ -739,6 +659,9 @@ export default function Lesson15MasteryPlayer({ user, topic, onHome }) {
 // - Standalone Perfect Cubes 6-10 Player -
 export function PerfectCubes2Player({ user, topic, onHome }) {
   const topicId = topic?.id || PERFECT_CUBES_2_TOPIC_ID;
+  useActivityTracking(user, PERFECT_CUBES_2_TOPIC_ID, "Perfect Cubes (6-10)");
+  const [timerDisabled, setTimerDisabled] = useState(user?.timerDisabled || false);
+  useEffect(() => { getUser(user.id).then(u => setTimerDisabled(!!u?.timerDisabled)).catch(() => {}); }, []);
   const [loading, setLoading] = useState(true);
   const [completed, setCompleted] = useState(false);
   useEffect(() => { getProgress(user.id, topicId).then(prog => { if (prog?.data?.completed) setCompleted(true); setLoading(false); }); }, []);
@@ -766,7 +689,7 @@ export function PerfectCubes2Player({ user, topic, onHome }) {
           </div>
           <button className="btn btn-ghost btn-sm" onClick={onHome}>Back</button>
         </div>
-        <div className="card"><PerfectCubesPlayer2 onComplete={handleComplete} /></div>
+        <div className="card"><PerfectCubesPlayer2 timerDisabled={timerDisabled} onComplete={handleComplete} /></div>
       </div>
     </div>
   );
