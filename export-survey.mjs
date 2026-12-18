@@ -3,6 +3,7 @@
 // Usage (from the gca-app folder):
 //   node export-survey.mjs                  -> every class the survey is assigned to
 //   node export-survey.mjs "FNMT 019-123"   -> one class only
+//   node export-survey.mjs "FNMT 019-123" "FNMT 019-127" "FNMT 019-128"   -> these classes together
 //
 // You'll be asked for your teacher email and password. Nothing is changed: this script only reads.
 // The file is saved in your Downloads folder (outside the project, so it never gets pushed to GitHub).
@@ -42,7 +43,8 @@ const firebaseConfig = {
   appId: "1:322203934996:web:2b70fca79ec52cd9222201",
 };
 
-const className = process.argv[2];
+const classNames = process.argv.slice(2).map(s => s.trim()).filter(Boolean);
+const wanted = new Set(classNames.map(s => s.toLowerCase()));
 
 function ask(question, hidden = false) {
   return new Promise(resolve => {
@@ -91,11 +93,19 @@ let classes = classSnap.docs.map(d => d.data())
     return a ? { ...c, dueMs: dueToMs(a.dueDate) } : null;
   })
   .filter(Boolean);
-if (className) classes = classes.filter(c => (c.name || "").trim().toLowerCase() === className.trim().toLowerCase());
-if (classes.length === 0) {
-  console.log(className ? `"${className}" doesn't have the survey assigned (or no class has that name).` : "No class has the survey assigned yet.");
-  process.exit(1);
+if (classNames.length) {
+  classes = classes.filter(c => wanted.has((c.name || "").trim().toLowerCase()));
+  const found = new Set(classes.map(c => (c.name || "").trim().toLowerCase()));
+  const notFound = classNames.filter(n => !found.has(n.toLowerCase()));
+  if (notFound.length) {
+    console.log("These don't have the survey assigned (or no class has that name):");
+    notFound.forEach(n => console.log("  " + n));
+    if (classes.length === 0) process.exit(1);
+    const go = await ask("Export the other classes anyway? (y/n): ");
+    if (!/^y/i.test(go)) process.exit(0);
+  }
 }
+if (classes.length === 0) { console.log("No class has the survey assigned yet."); process.exit(1); }
 
 // Warn if a deadline hasn't passed
 const now = Date.now();
@@ -147,7 +157,7 @@ for (const [sec, id, text] of QUESTIONS) {
   lines.push("");
 }
 const stamp = new Date(now).toISOString().slice(0, 10);
-const label = className ? " " + className.replace(/[^\w -]/g, "") : "";
+const label = classNames.length === 1 ? " " + classNames[0].replace(/[^\w -]/g, "") : "";
 let outDir = path.join(os.homedir(), "Downloads");
 if (!fs.existsSync(outDir)) outDir = os.homedir();
 const outFile = path.join(outDir, `GCA Survey Results${label} ${stamp}.txt`);

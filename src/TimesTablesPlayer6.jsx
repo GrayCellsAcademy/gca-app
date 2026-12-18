@@ -225,18 +225,25 @@ function Stage3({ n, onComplete, timerDisabled=false }) {
   const [input, setInput] = useState("");
   const [wrongPanel, setWrongPanel] = useState(null);
   const [timeLeft, setTimeLeft] = useState(TT_TIMER);
+  const [round, setRound] = useState(0);
   const timerRef = useRef(null);
   const inputRef = useRef(null);
   const currentQ = questions[qIdx%Math.max(1,questions.length)];
   const clearedQ = questions.filter(q=>q.streak>=q.streakNeeded).length;
 
   useEffect(() => {
-    if(intro||done||wrongPanel) return;
-    setInput(""); setTimeout(()=>inputRef.current?.focus(),80);
+    if (intro || done || wrongPanel) return;
+    setInput(""); setTimeout(() => inputRef.current?.focus(), 80);
     clearInterval(timerRef.current); setTimeLeft(TT_TIMER);
-    if (!timerDisabled) timerRef.current = setInterval(()=>setTimeLeft(t=>{ if(t<=1){ clearInterval(timerRef.current); handleTimeout(); return 0; } return t-1; }),1000);
-    return ()=>clearInterval(timerRef.current);
-  }, [qIdx,intro,done,wrongPanel]);
+    if (timerDisabled) return;
+    // One timer per question; "round" changes even when the same fact comes up twice in a row
+    let left = TT_TIMER;
+    timerRef.current = setInterval(() => {
+      left -= 1; setTimeLeft(Math.max(left, 0));
+      if (left <= 0) { clearInterval(timerRef.current); handleTimeout(); }
+    }, 1000);
+    return () => clearInterval(timerRef.current);
+  }, [qIdx, round, intro, done, wrongPanel]);
 
   const handleTimeout = () => {
     clearInterval(timerRef.current);
@@ -252,7 +259,7 @@ function Stage3({ n, onComplete, timerDisabled=false }) {
       const updated=questions.map((q,i)=>i===(qIdx%questions.length)?{...q,streak:q.streak+1}:q);
       setQuestions(updated);
       if(updated.every(q=>q.streak>=q.streakNeeded)){ setDone(true); return; }
-      setQIdx(i => pickNext(updated, i % updated.length));
+      setRound(r => r + 1); setQIdx(i => pickNext(updated, i % updated.length));
     } else {
       const updated=questions.map((q,i)=>i===(qIdx%questions.length)?{...q,streak:0,streakNeeded:q.streakNeeded+1}:q);
       setQuestions(updated);
@@ -270,7 +277,7 @@ function Stage3({ n, onComplete, timerDisabled=false }) {
       <div style={{ fontSize:20,color:"var(--text2)",marginBottom:20,textAlign:"left",background:"var(--bg2)",borderRadius:"var(--radius-sm)",padding:"14px" }}>
         <div>All 10 questions shuffled randomly</div>
         <div>3 correct in a row to clear each question</div>
-        <div style={{ color:"var(--red)",fontWeight:700 }}>10 seconds per question!</div>
+        <div style={{ color:"var(--red)",fontWeight:700 }}>{timerDisabled ? "No time limit" : "10 seconds per question!"}</div>
         <div style={{ color:"var(--text3)" }}>Includes review: x{REVIEW_TABLES.join(", x")}</div>
       </div>
       <button className="btn btn-primary btn-lg" style={{ width:"100%" }} onClick={()=>setIntro(false)}>Start Stage 3</button>
@@ -287,7 +294,7 @@ function Stage3({ n, onComplete, timerDisabled=false }) {
 
   return (
     <div style={{ maxWidth:480,margin:"0 auto" }}>
-      {wrongPanel&&<WrongPanel n={wrongPanel.n} b={wrongPanel.b} correct={wrongPanel.correct} onContinue={()=>{ setWrongPanel(null); setQIdx(i => pickNext(questions, i % questions.length)); }} />}
+      {wrongPanel&&<WrongPanel n={wrongPanel.n} b={wrongPanel.b} correct={wrongPanel.correct} onContinue={()=>{ setWrongPanel(null); setRound(r => r + 1); setQIdx(i => pickNext(questions, i % questions.length)); }} />}
       <div style={{ marginBottom:16 }}>
         <div style={{ display:"flex",justifyContent:"space-between",fontSize:20,color:"var(--text3)",marginBottom:4 }}>
           <span>Cleared</span><span>{clearedQ}/{questions.length}</span>
@@ -305,7 +312,7 @@ function Stage3({ n, onComplete, timerDisabled=false }) {
                 strokeDasharray={circ} strokeDashoffset={circ*(1-pct)} strokeLinecap="round"
                 style={{ transition:"stroke-dashoffset 0.9s linear,stroke 0.3s" }} />
             </svg>
-            <span style={{ fontFamily:"var(--mono)",fontSize:28,fontWeight:900,color:timerColor }}>{timeLeft}</span>
+            <span style={{ fontFamily:"var(--mono)",fontSize:28,fontWeight:900,color:timerColor }}>{timerDisabled ? "--" : timeLeft}</span>
           </div>
         </div>
         {!currentQ.isCurrent&&<div style={{ fontSize:20,color:"var(--text3)",marginBottom:6 }}>Review x{currentQ.n}</div>}
@@ -326,7 +333,8 @@ function Stage3({ n, onComplete, timerDisabled=false }) {
 }
 
 export default function TimesTablesPlayer6({ user, topic, onHome }) {
-  const timerDisabled = user?.timerDisabled || false;
+  const [timerDisabled, setTimerDisabled] = useState(user?.timerDisabled || false);
+  useEffect(() => { getUser(user.id).then(u => setTimerDisabled(!!u?.timerDisabled)).catch(() => {}); }, []);
   useActivityTracking(user, "times-tables-6-v1", "Times Table (6)");
   const topicId = topic?.id || TIMES_TABLES_6_TOPIC_ID;
   const [loading, setLoading] = useState(true);
@@ -388,7 +396,7 @@ export default function TimesTablesPlayer6({ user, topic, onHome }) {
         </div>
         {stage===1&&<Stage1 n={6} onComplete={()=>save(2,false)} />}
         {stage===2&&<Stage2 n={6} onComplete={()=>save(3,false)} />}
-        {stage===3&&<Stage3 n={6} onComplete={()=>save(3,true)} />}
+        {stage===3&&<Stage3 n={6} timerDisabled={timerDisabled} onComplete={()=>save(3,true)} />}
       </div>
     </div>
   );

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { saveProgress, getProgress } from "./core/firebase";
+import { saveProgress, getProgress, getUser } from "./core/firebase";
 import useActivityTracking from "./core/useActivityTracking";
 
 export const DIVISION_TABLES_9_TOPIC_ID = "division-tables-9-v1";
@@ -56,7 +56,8 @@ function TimerBar({ duration, onExpire, key: _key }) {
 const DIVISORS = [9];
 
 export default function DivisionTablesPlayer({ user, topic, onHome }) {
-  const timerDisabled = user?.timerDisabled || false;
+  const [timerDisabled, setTimerDisabled] = useState(user?.timerDisabled || false);
+  useEffect(() => { getUser(user.id).then(u => setTimerDisabled(!!u?.timerDisabled)).catch(() => {}); }, []);
   useActivityTracking(user, DIVISION_TABLES_9_TOPIC_ID, "Division Tables (9)");
   const topicId = topic?.id || DIVISION_TABLES_9_TOPIC_ID;
 
@@ -100,8 +101,8 @@ export default function DivisionTablesPlayer({ user, topic, onHome }) {
   const buildQuestionSet = (dIdx) => {
     const currentDivisor = DIVISORS[dIdx];
     const reviewDivisors = [2,3,4,5,6,7,8];
-    const main = buildQuestions(currentDivisor);
-    const review = reviewDivisors.flatMap(d => buildQuestions(d));
+    const main = buildQuestions(currentDivisor).map(q => ({ ...q, needed: 2, streak: 0 }));
+    const review = reviewDivisors.flatMap(d => buildQuestions(d)).map(q => ({ ...q, streak: 0 }));
     const all = shuffle([...main, ...review]);
     setQuestions(all);
     setQIdx(0);
@@ -123,13 +124,13 @@ export default function DivisionTablesPlayer({ user, topic, onHome }) {
 
   const handleTimeout = () => {
     if (phase !== "question") return;
-    const q = questions[qIdx];
+    const q = questions[0];
     showFeedback(false, q.answer);
   };
 
   const submit = () => {
     if (phase !== "question") return;
-    const q = questions[qIdx];
+    const q = questions[0];
     const ans = parseInt(val.trim(), 10);
     const isCorrect = ans === q.answer;
     showFeedback(isCorrect, q.answer);
@@ -141,60 +142,48 @@ export default function DivisionTablesPlayer({ user, topic, onHome }) {
   };
 
   const nextQuestion = () => {
-    const q = questions[qIdx];
+    const q = questions[0];
     const isReview = q.divisor !== DIVISORS[divisorIdx];
-    let newNeeded = needed;
-    let newCorrect = correct;
-    let newReviewNeeded = { ...reviewNeeded };
-
+    const newReviewNeeded = { ...reviewNeeded };
+    const item = { ...q };
     if (feedback.correct) {
-      newCorrect = correct + 1;
-      if (newCorrect >= newNeeded) {
-        // Question passed - move to next
-        const nextQIdx = qIdx + 1;
-        if (nextQIdx >= questions.length) {
-          // All questions done - divisor complete
-          const nextDIdx = divisorIdx + 1;
-          const newUnlockedIdx = Math.max(unlockedIdx, nextDIdx);
-          const done = nextDIdx >= DIVISORS.length;
-          save(newUnlockedIdx, done ? divisorIdx : nextDIdx, newReviewNeeded, done);
-          if (done) { setCompleted(true); return; }
-          setUnlockedIdx(newUnlockedIdx);
-          setDivisorIdx(nextDIdx);
-        } else {
-          setQIdx(nextQIdx);
-          setNeeded(isReview ? (newReviewNeeded[q.divisor] || 1) : 2);
-          setCorrect(0);
-          setVal("");
-          setFeedback(null);
-          setPhase("question");
-          setTimerKey(k => k + 1);
-        }
+      item.streak = (item.streak || 0) + 1;
+    } else {
+      // Wrong answer or time ran out: start the streak over and require one more
+      item.streak = 0;
+      if (isReview) newReviewNeeded[q.divisor] = (newReviewNeeded[q.divisor] || 1) + 1;
+      else item.needed = (item.needed || 2) + 1;
+      setReviewNeeded(newReviewNeeded);
+    }
+    const need = isReview ? (newReviewNeeded[q.divisor] || 1) : (item.needed || 2);
+    const rest = questions.slice(1);
+    if (item.streak >= need) {
+      if (rest.length === 0) {
+        // All questions done - divisor complete
+        const nextDIdx = divisorIdx + 1;
+        const newUnlockedIdx = Math.max(unlockedIdx, nextDIdx);
+        const done = nextDIdx >= DIVISORS.length;
+        save(newUnlockedIdx, done ? divisorIdx : nextDIdx, newReviewNeeded, done);
+        if (done) { setCompleted(true); return; }
+        setUnlockedIdx(newUnlockedIdx);
+        setDivisorIdx(nextDIdx);
         return;
       }
+      setQuestions(rest);
     } else {
-      // Wrong answer
-      if (isReview) {
-        newReviewNeeded[q.divisor] = (newReviewNeeded[q.divisor] || 1) + 1;
-        setReviewNeeded(newReviewNeeded);
-      } else {
-        newNeeded = needed + 1;
-      }
-      newCorrect = 0;
+      // Not cleared yet: bring it back a few questions later instead of right away
+      const pos = Math.min(rest.length, 3 + Math.floor(Math.random() * 3));
+      setQuestions([...rest.slice(0, pos), item, ...rest.slice(pos)]);
     }
-
-    setNeeded(newNeeded);
-    setCorrect(newCorrect);
     setVal("");
     setFeedback(null);
     setPhase("question");
     setTimerKey(k => k + 1);
-    setTimeout(() => inputRef.current?.focus(), 80);
   };
 
   useEffect(() => {
     if (phase === "question") setTimeout(() => inputRef.current?.focus(), 80);
-  }, [phase, qIdx]);
+  }, [phase, timerKey]);
 
   if (loading) return <div style={{ display: "flex", justifyContent: "center", padding: 60 }}><div className="spinner" /></div>;
 
@@ -212,16 +201,16 @@ export default function DivisionTablesPlayer({ user, topic, onHome }) {
   // Divisor select screen
   if (questions.length === 0) return <div style={{ display: "flex", justifyContent: "center", padding: 60 }}><div className="spinner" /></div>;
 
-  const q = questions[qIdx];
+  const q = questions[0];
   const isReview = q.divisor !== DIVISORS[divisorIdx];
-  const currentNeeded = isReview ? (reviewNeeded[q.divisor] || 1) : needed;
+  const currentNeeded = isReview ? (reviewNeeded[q.divisor] || 1) : (q.needed || 2);
 
   return (
     <div style={{ minHeight: "100vh", background: "var(--bg)", padding: "clamp(16px,3vw,32px)" }} className="dot-bg">
       <div style={{ maxWidth: 520, margin: "0 auto" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <div style={{ width: 40, height: 40, borderRadius: 12, background: "linear-gradient(135deg,var(--blue),var(--orange))", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20, fontWeight: 800, color: "#fff" }}>/</div>
+            <div style={{ width: 40, height: 40, borderRadius: 12, background: "linear-gradient(135deg,var(--blue),var(--orange))", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20, fontWeight: 800, color: "#fff" }}>{"\u00f7"}</div>
             <div>
               <div style={{ fontWeight: 800, fontSize: 22 }}>Division Tables</div>
               <div style={{ fontSize: 20, color: "var(--text3)" }}>Dividing by {DIVISORS[divisorIdx]}{isReview ? ` + review` : ""}</div>
@@ -234,28 +223,30 @@ export default function DivisionTablesPlayer({ user, topic, onHome }) {
         <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
           {DIVISORS.map((d, i) => (
             <div key={d} style={{ flex: 1, textAlign: "center", padding: "6px 0", borderRadius: "var(--radius-sm)", fontWeight: 700, fontSize: 20, background: i < unlockedIdx ? "rgba(22,163,74,0.15)" : i === divisorIdx ? "rgba(27,143,255,0.15)" : "var(--surface2)", color: i < unlockedIdx ? "var(--green)" : i === divisorIdx ? "var(--blue)" : "var(--text3)", border: "1px solid " + (i < unlockedIdx ? "rgba(22,163,74,0.3)" : i === divisorIdx ? "rgba(27,143,255,0.3)" : "var(--border)") }}>
-              -{d}{i < unlockedIdx ? " -" : ""}
+              {"\u00f7"}{d}{i < unlockedIdx ? " \u2713" : ""}
             </div>
           ))}
         </div>
 
         <div className="card">
-          {phase === "question" && (
-            <TimerBar key={timerKey} duration={timerDisabled ? 9999 : 10} onExpire={timerDisabled ? undefined : handleTimeout} />
+          {phase === "question" && !timerDisabled && (
+            <TimerBar key={timerKey} duration={10} onExpire={handleTimeout} />
           )}
 
           {/* Question */}
           <div style={{ textAlign: "center", marginBottom: 20 }}>
-            {isReview && <div style={{ fontSize: 19, color: "var(--orange)", fontWeight: 700, marginBottom: 8 }}>Review: -{q.divisor}</div>}
+            {isReview && <div style={{ fontSize: 19, color: "var(--orange)", fontWeight: 700, marginBottom: 8 }}>Review: {"\u00f7"}{q.divisor}</div>}
             <div style={{ fontSize: 48, fontWeight: 900, fontFamily: "var(--mono)", color: "var(--text)" }}>
               {q.dividend} {"\u00f7"} {q.divisor} = ?
             </div>
           </div>
 
+          <div style={{ textAlign: "center", fontSize: 18, color: "var(--text3)", marginBottom: 8 }}>{questions.length} left</div>
+
           {/* Streak dots */}
           <div style={{ display: "flex", justifyContent: "center", gap: 8, marginBottom: 16 }}>
             {Array.from({ length: currentNeeded }).map((_, i) => (
-              <div key={i} style={{ width: 14, height: 14, borderRadius: "50%", background: i < correct ? "var(--green)" : "var(--surface2)", border: "2px solid " + (i < correct ? "var(--green)" : "var(--border2)"), transition: "all 0.2s" }} />
+              <div key={i} style={{ width: 14, height: 14, borderRadius: "50%", background: i < (q.streak || 0) ? "var(--green)" : "var(--surface2)", border: "2px solid " + (i < (q.streak || 0) ? "var(--green)" : "var(--border2)"), transition: "all 0.2s" }} />
             ))}
           </div>
 

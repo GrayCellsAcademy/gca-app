@@ -231,8 +231,7 @@ function Stage2({ n, onComplete, timerDisabled=false }) {
 
   if (done) return (
     <div className="card" style={{ maxWidth:480,margin:"0 auto",textAlign:"center",animation:"popIn 0.3s ease" }}>
-      <div style={{ fontSize:64,marginBottom:8 }}>-</div>
-      <h3 style={{ fontSize:24,fontWeight:800,color:"var(--green)",marginBottom:8 }}>3 Perfect Passes!</h3>
+            <h3 style={{ fontSize:24,fontWeight:800,color:"var(--green)",marginBottom:8 }}>3 Perfect Passes!</h3>
       <p style={{ color:"var(--text2)",fontSize:15,marginBottom:24 }}>
         You answered all {n}x1 through {n}x10 perfectly, three times in a row. Amazing!
       </p>
@@ -305,6 +304,7 @@ function Stage3({ n, masteredTables, onComplete, timerDisabled=false }) {
   const [input, setInput] = useState("");
   const [wrongPanel, setWrongPanel] = useState(null);
   const [timeLeft, setTimeLeft] = useState(TT_TIMER);
+  const [round, setRound] = useState(0);
   const timerRef = useRef(null);
   const inputRef = useRef(null);
   const currentQ = questions[qIdx % Math.max(1,questions.length)];
@@ -314,18 +314,17 @@ function Stage3({ n, masteredTables, onComplete, timerDisabled=false }) {
   // Start/restart timer on each new question
   useEffect(() => {
     if (intro || done || wrongPanel) return;
-    setInput("");
-    setTimeout(() => inputRef.current?.focus(), 80);
-    clearInterval(timerRef.current);
-    setTimeLeft(TT_TIMER);
-    if (!timerDisabled) timerRef.current = setInterval(() => {
-      setTimeLeft(t => {
-        if (t <= 1) { clearInterval(timerRef.current); handleTimeout(); return 0; }
-        return t - 1;
-      });
+    setInput(""); setTimeout(() => inputRef.current?.focus(), 80);
+    clearInterval(timerRef.current); setTimeLeft(TT_TIMER);
+    if (timerDisabled) return;
+    // One timer per question; "round" changes even when the same fact comes up twice in a row
+    let left = TT_TIMER;
+    timerRef.current = setInterval(() => {
+      left -= 1; setTimeLeft(Math.max(left, 0));
+      if (left <= 0) { clearInterval(timerRef.current); handleTimeout(); }
     }, 1000);
     return () => clearInterval(timerRef.current);
-  }, [qIdx, intro, done, wrongPanel]);
+  }, [qIdx, round, intro, done, wrongPanel]);
 
   const handleTimeout = () => {
     clearInterval(timerRef.current);
@@ -349,7 +348,7 @@ function Stage3({ n, masteredTables, onComplete, timerDisabled=false }) {
       );
       setQuestions(updated);
       if (allCleared(updated)) { setDone(true); return; }
-      setQIdx(i => pickNext(updated, i % updated.length));
+      setRound(r => r + 1); setQIdx(i => pickNext(updated, i % updated.length));
     } else {
       const updated = questions.map((q,i) =>
         i === (qIdx % questions.length) ? { ...q,streak:0,streakNeeded:q.streakNeeded+1 } : q
@@ -361,7 +360,7 @@ function Stage3({ n, masteredTables, onComplete, timerDisabled=false }) {
 
   const handleWrongDismiss = () => {
     setWrongPanel(null);
-    setQIdx(i => pickNext(questions, i % questions.length));
+    setRound(r => r + 1); setQIdx(i => pickNext(questions, i % questions.length));
   };
 
   if (intro) return (
@@ -371,7 +370,7 @@ function Stage3({ n, masteredTables, onComplete, timerDisabled=false }) {
       <div style={{ display:"flex",flexDirection:"column",gap:8,marginBottom:20,textAlign:"left",background:"var(--bg2)",borderRadius:"var(--radius-sm)",padding:"14px 16px" }}>
         <div style={{ fontSize:15,color:"var(--text2)" }}>All 10 questions shuffled randomly</div>
         <div style={{ fontSize:15,color:"var(--text2)" }}>Each question needs <strong>3 correct in a row</strong> to clear</div>
-        <div style={{ fontSize:15,color:"var(--red)",fontWeight:700 }}>10 seconds per question!</div>
+        <div style={{ fontSize:15,color:"var(--red)",fontWeight:700 }}>{timerDisabled ? "No time limit" : "10 seconds per question!"}</div>
         <div style={{ fontSize:13,color:"var(--text3)" }}>Wrong answer or timeout: required streak increases by 1</div>
         {masteredTables.length > 0 && <div style={{ fontSize:13,color:"var(--text3)" }}>Includes review questions from: x{masteredTables.join(", x")} (1 correct to clear)</div>}
       </div>
@@ -381,8 +380,7 @@ function Stage3({ n, masteredTables, onComplete, timerDisabled=false }) {
 
   if (done) return (
     <div className="card" style={{ maxWidth:480,margin:"0 auto",textAlign:"center",animation:"popIn 0.3s ease" }}>
-      <div style={{ fontSize:64,marginBottom:8 }}>-</div>
-      <h3 style={{ fontSize:24,fontWeight:800,color:"var(--green)",marginBottom:8 }}>Table Mastered!</h3>
+            <h3 style={{ fontSize:24,fontWeight:800,color:"var(--green)",marginBottom:8 }}>Table Mastered!</h3>
       <p style={{ color:"var(--text2)",fontSize:15,marginBottom:24 }}>
         You cleared all questions in the {n}s table! Every answer correct, streak by streak.
       </p>
@@ -423,7 +421,7 @@ function Stage3({ n, masteredTables, onComplete, timerDisabled=false }) {
                 strokeDasharray={circ} strokeDashoffset={circ*(1-pct)} strokeLinecap="round"
                 style={{ transition:"stroke-dashoffset 0.9s linear,stroke 0.3s" }} />
             </svg>
-            <span style={{ fontFamily:"var(--mono)",fontSize:28,fontWeight:900,color:timerColor }}>{timeLeft}</span>
+            <span style={{ fontFamily:"var(--mono)",fontSize:28,fontWeight:900,color:timerColor }}>{timerDisabled ? "--" : timeLeft}</span>
           </div>
         </div>
 
