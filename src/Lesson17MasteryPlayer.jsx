@@ -1,10 +1,12 @@
 ﻿import { useState, useEffect, useRef } from "react";
-import { saveProgress as fbSaveProgress, getProgress } from "./core/firebase";
+import { saveProgress as fbSaveProgress, getProgress, getUser } from "./core/firebase";
+import useActivityTracking from "./core/useActivityTracking";
+import FactDrill, { squareFacts, cubeFacts, multZerosFacts, divZerosFacts } from "./FactDrill";
 
 export const LESSON17_MASTERY_TOPIC_ID = "lesson17-mastery-v1";
 export const DIV_ZEROS_TOPIC_ID = "div-zeros-v1";
 
-const TIMER = 8;
+const TIMER = 10;
 
 // -- Math helpers --
 function randInt(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; }
@@ -185,7 +187,7 @@ function MixedInput({ onSubmit, submitted }) {
           onMouseDown={e => { e.preventDefault(); if (textVal.trim()) onSubmit(textVal.trim()); }} disabled={submitted || !textVal.trim()}>OK</button>
       </div>
       <button className="btn btn-ghost btn-sm" style={{ width: "100%", fontSize: 18 }} onClick={() => setMode("visual")}>
-        Enter as mixed number &nbsp;<span style={{ fontFamily: "var(--mono)", fontWeight: 900 }}>2 -/-</span>
+        Enter as mixed number &nbsp;<span style={{ fontFamily: "var(--mono)", fontWeight: 900 }}>2 a/b</span>
       </button>
     </div>
   );
@@ -216,7 +218,7 @@ function RowMixedInput({ value, onChange }) {
       <input value={value} onChange={e => onChange(e.target.value)} placeholder=""
         style={{ textAlign: "center", fontSize: 20, fontFamily: "var(--mono)", fontWeight: 700, padding: "6px 10px", flex: 1, borderRadius: "var(--radius-sm)", border: "1px solid var(--border)", background: "var(--surface)" }} />
       <button className="btn btn-ghost btn-sm" style={{ fontSize: 14, whiteSpace: "nowrap" }} onClick={() => setMode("visual")}>
-        <span style={{ fontFamily: "var(--mono)", fontWeight: 900 }}>2 -/-</span>
+        <span style={{ fontFamily: "var(--mono)", fontWeight: 900 }}>2 a/b</span>
       </button>
     </div>
   );
@@ -287,40 +289,29 @@ function SixMastery({ problems, renderProblem, gradeProblem, workedSolution, onC
 }
 
 // -- Activity 1: Division with Zeros --
-function genDivZeros() {
-  const a = randInt(1, 9), b = randInt(1, 9);
-  const k = randChoice([2, 3, 4]);
-  const m = randChoice([0, 1, 2].filter(v => v <= k));
-  const dividend = a * b * Math.pow(10, k);
-  const divisor = b * Math.pow(10, m);
-  const quotient = a * Math.pow(10, k - m);
-  const explanation = `${a} x ${b} = ${a * b}, and ${k} - ${m} = ${k - m} zeros\n${a * b} x 10^${k} / (${b} x 10^${m}) = ${a} x 10^${k - m} = ${quotient}`;
-  return { dividend, divisor, quotient, a, b, k, m, explanation };
-}
-
 function DivZerosTutorial({ onStart }) {
   return (
     <div>
       <div style={{ fontSize: 22, fontWeight: 800, marginBottom: 16 }}>How to Divide Numbers with Zeros</div>
       <div style={{ background: "var(--bg2)", borderRadius: "var(--radius-sm)", padding: "16px", marginBottom: 16, fontSize: 20, lineHeight: 1.7 }}>
-        <div style={{ fontWeight: 700, marginBottom: 8 }}>Rule: Divide the non-zero parts, then subtract the zeros (exponents).</div>
+        <div style={{ fontWeight: 700, marginBottom: 8 }}>Rule: Divide the non-zero parts, then subtract the exponents of 10.</div>
         <div style={{ marginBottom: 12 }}>
-          <div style={{ fontWeight: 600, marginBottom: 4 }}>Example 1: 600 - 30</div>
-          <div>Step 1: 6 - 3 = 2</div>
-          <div>Step 2: 600 = 6 x 10-, 30 = 3 x 10-, subtract: 10- - 10- = 10-</div>
-          <div style={{ color: "var(--green)", fontWeight: 700 }}>Answer: 2 x 10 = 20</div>
+          <div style={{ fontWeight: 600, marginBottom: 4 }}>Example 1: 600 {"\u00f7"} 30</div>
+          <div>Step 1: 6 {"\u00f7"} 3 = 2</div>
+          <div>Step 2: 600 = 6 {"\u00d7"} 10{"\u00b2"}, 30 = 3 {"\u00d7"} 10{"\u00b9"}, and 10{"\u00b2"} {"\u00f7"} 10{"\u00b9"} = 10{"\u00b9"}</div>
+          <div style={{ color: "var(--green)", fontWeight: 700 }}>Answer: 2 {"\u00d7"} 10 = 20</div>
         </div>
         <div style={{ marginBottom: 12 }}>
-          <div style={{ fontWeight: 600, marginBottom: 4 }}>Example 2: 4,000 - 200</div>
-          <div>Step 1: 4 - 2 = 2</div>
-          <div>Step 2: 4,000 = 4 x 10-, 200 = 2 x 10-, subtract: 10- - 10- = 10-</div>
-          <div style={{ color: "var(--green)", fontWeight: 700 }}>Answer: 2 x 10 = 20</div>
+          <div style={{ fontWeight: 600, marginBottom: 4 }}>Example 2: 4,000 {"\u00f7"} 200</div>
+          <div>Step 1: 4 {"\u00f7"} 2 = 2</div>
+          <div>Step 2: 4,000 = 4 {"\u00d7"} 10{"\u00b3"}, 200 = 2 {"\u00d7"} 10{"\u00b2"}, and 10{"\u00b3"} {"\u00f7"} 10{"\u00b2"} = 10{"\u00b9"}</div>
+          <div style={{ color: "var(--green)", fontWeight: 700 }}>Answer: 2 {"\u00d7"} 10 = 20</div>
         </div>
-        <div>
-          <div style={{ fontWeight: 600, marginBottom: 4 }}>Example 3: 56,000 - 700</div>
-          <div>Step 1: 56 - 7 = 8</div>
-          <div>Step 2: 10- - 10- = 10-</div>
-          <div style={{ color: "var(--green)", fontWeight: 700 }}>Answer: 8 x 100 = 800</div>
+        <div style={{ marginBottom: 12 }}>
+          <div style={{ fontWeight: 600, marginBottom: 4 }}>Example 3: 56,000 {"\u00f7"} 700</div>
+          <div>Step 1: 56 {"\u00f7"} 7 = 8</div>
+          <div>Step 2: 56,000 = 56 {"\u00d7"} 10{"\u00b3"}, 700 = 7 {"\u00d7"} 10{"\u00b2"}, and 10{"\u00b3"} {"\u00f7"} 10{"\u00b2"} = 10{"\u00b9"}</div>
+          <div style={{ color: "var(--green)", fontWeight: 700 }}>Answer: 8 {"\u00d7"} 10 = 80</div>
         </div>
       </div>
       <button className="btn btn-primary" style={{ width: "100%", fontSize: 20 }} onClick={onStart}>Start Drill</button>
@@ -328,83 +319,14 @@ function DivZerosTutorial({ onStart }) {
   );
 }
 
-function DivZerosMastery({ onComplete }) {
-  const [showTutorial, setShowTutorial] = useState(true);
-  const [q, setQ] = useState(() => genDivZeros());
-  const [input, setInput] = useState("");
-  const [feedback, setFeedback] = useState(null);
-  const [streak, setStreak] = useState(0);
-  const [timeLeft, setTimeLeft] = useState(TIMER);
-  const timerRef = useRef(null);
-  const inputRef = useRef(null);
-
-  useEffect(() => {
-    if (showTutorial) return;
-    clearInterval(timerRef.current);
-    timerRef.current = setInterval(() => {
-      setTimeLeft(t => {
-        if (t <= 1) { clearInterval(timerRef.current); handleTimeout(); return 0; }
-        return t - 1;
-      });
-    }, 1000);
-    return () => clearInterval(timerRef.current);
-  }, [q, showTutorial]);
-
-  const handleTimeout = () => {
-    clearInterval(timerRef.current);
-    setFeedback({ correct: false, msg: `Answer: ${q.quotient}\n${q.explanation}` });
-    setStreak(0);
-  };
-
-  const handleSubmit = () => {
-    clearInterval(timerRef.current);
-    const val = parseInt(String(input).replace(/,/g, "").trim());
-    const ok = val === q.quotient;
-    setFeedback({ correct: ok, msg: ok ? `${q.dividend} / ${q.divisor} = ${q.quotient}` : `Answer: ${q.quotient}\n${q.explanation}` });
-    if (ok) { if (streak + 1 >= 3) { setTimeout(onComplete, 300); } else setStreak(s => s + 1); }
-    else setStreak(0);
-  };
-
-  const handleNext = () => {
-    setFeedback(null); setInput(""); setQ(genDivZeros()); setTimeLeft(TIMER);
-    setTimeout(() => inputRef.current?.focus(), 80);
-  };
-
-  if (showTutorial) return <DivZerosTutorial onStart={() => setShowTutorial(false)} />;
-
-  const pct = (timeLeft / TIMER) * 100;
-  const color = timeLeft <= 2 ? "var(--red)" : timeLeft <= 4 ? "var(--amber)" : "var(--green)";
-  return (
-    <div>
-      <div style={{ marginBottom: 10 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 20, color: "var(--text3)", marginBottom: 4 }}>
-          <span>Time</span><span style={{ fontWeight: 700, color }}>{timeLeft}s</span>
-        </div>
-        <div style={{ height: 6, background: "var(--surface2)", borderRadius: 99, overflow: "hidden" }}>
-          <div style={{ height: "100%", width: pct + "%", background: color, borderRadius: 99, transition: "width 0.9s linear" }} />
-        </div>
-      </div>
-      <div style={{ display: "flex", gap: 5, marginBottom: 14 }}>
-        {[0, 1, 2].map(i => <div key={i} style={{ width: 13, height: 13, borderRadius: "50%", background: i < streak ? "var(--green)" : "var(--surface2)", border: "2px solid " + (i < streak ? "var(--green)" : "var(--border2)") }} />)}
-        <span style={{ fontSize: 19, color: "var(--text3)", marginLeft: 6 }}>{streak}/3</span>
-      </div>
-      <KaTeXBlock expr={`${q.dividend.toLocaleString()} \\div ${q.divisor.toLocaleString()}`} />
-      {feedback ? (
-        <div style={{ textAlign: "center", marginTop: 10 }}>
-          <div style={{ fontSize: 22, fontWeight: 800, color: feedback.correct ? "var(--green)" : "var(--red)", marginBottom: 10 }}>{feedback.correct ? "Correct!" : "Incorrect"}</div>
-          <div style={{ fontSize: 19, color: "var(--text2)", marginBottom: 14, background: feedback.correct ? "rgba(22,163,74,0.06)" : "rgba(239,68,68,0.06)", border: "1px solid " + (feedback.correct ? "rgba(22,163,74,0.2)" : "rgba(239,68,68,0.2)"), borderRadius: "var(--radius-sm)", padding: "10px 16px", textAlign: "left", fontFamily: "var(--mono)", whiteSpace: "pre-line" }}>{feedback.msg}</div>
-          <button className="btn btn-primary" style={{ width: "100%", fontSize: 20 }} onClick={handleNext}>Next Problem</button>
-        </div>
-      ) : (
-        <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
-          <input ref={inputRef} value={input} onChange={e => setInput(e.target.value)}
-            onKeyDown={e => e.key === "Enter" && input.trim() && handleSubmit()} placeholder="Enter answer" autoFocus
-            style={{ textAlign: "center", fontSize: 22, fontFamily: "var(--mono)", fontWeight: 700, padding: "10px", width: 180 }} />
-          <button className="btn btn-primary" style={{ fontSize: 20, padding: "10px 20px" }} onClick={handleSubmit} disabled={!input.trim()}>OK</button>
-        </div>
-      )}
-    </div>
-  );
+function DivZerosMastery({ onComplete, timerDisabled = false }) {
+  // 10 new problems (1 correct each, +1 per miss) mixed with review; 10 seconds per question
+  const [started, setStarted] = useState(false);
+  const [newFacts] = useState(() => divZerosFacts(10));
+  const [reviewFacts] = useState(() => [...multZerosFacts(5), ...squareFacts(11, 20), ...cubeFacts(1, 10)]);
+  if (!started) return <DivZerosTutorial onStart={() => setStarted(true)} />;
+  return <FactDrill newFacts={newFacts} newNeeded={1} reviewFacts={reviewFacts} timer={TIMER} timerDisabled={timerDisabled}
+    reviewLabel="multiplying with zeros, squares 11-20 and cubes 1-10" onDone={onComplete} />;
 }
 
 // -- Activity 2: Quotient Rule --
@@ -643,6 +565,9 @@ export default function Lesson17MasteryPlayer({ user, topic, onHome }) {
 // -- Standalone Division with Zeros Player --
 export function DivZerosPlayer({ user, topic, onHome }) {
   const topicId = topic?.id || DIV_ZEROS_TOPIC_ID;
+  useActivityTracking(user, DIV_ZEROS_TOPIC_ID, "Division with Zeros");
+  const [timerDisabled, setTimerDisabled] = useState(user?.timerDisabled || false);
+  useEffect(() => { getUser(user.id).then(u => setTimerDisabled(!!u?.timerDisabled)).catch(() => {}); }, []);
   const [loading, setLoading] = useState(true);
   const [completed, setCompleted] = useState(false);
   useEffect(() => { getProgress(user.id, topicId).then(prog => { if (prog?.data?.completed) setCompleted(true); setLoading(false); }); }, []);
@@ -665,12 +590,12 @@ export function DivZerosPlayer({ user, topic, onHome }) {
             <div style={{ width: 40, height: 40, borderRadius: 12, background: "linear-gradient(135deg,var(--blue),var(--orange))", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20, fontWeight: 800, color: "#fff" }}>17</div>
             <div>
               <div style={{ fontWeight: 800, fontSize: 22 }}>Division with Zeros</div>
-              <div style={{ fontSize: 20, color: "var(--text3)" }}>8-second timed drill, 3 in a row</div>
+              <div style={{ fontSize: 20, color: "var(--text3)" }}>10 seconds per question, with review</div>
             </div>
           </div>
           <button className="btn btn-ghost btn-sm" onClick={onHome}>Back</button>
         </div>
-        <div className="card"><DivZerosMastery onComplete={handleComplete} /></div>
+        <div className="card"><DivZerosMastery timerDisabled={timerDisabled} onComplete={handleComplete} /></div>
       </div>
     </div>
   );

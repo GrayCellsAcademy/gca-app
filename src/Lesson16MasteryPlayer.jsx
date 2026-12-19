@@ -1,10 +1,12 @@
 ﻿import { useState, useEffect, useRef } from "react";
-import { saveProgress as fbSaveProgress, getProgress } from "./core/firebase";
+import { saveProgress as fbSaveProgress, getProgress, getUser } from "./core/firebase";
+import useActivityTracking from "./core/useActivityTracking";
+import FactDrill, { squareFacts, cubeFacts, multZerosFacts } from "./FactDrill";
 
 export const LESSON16_MASTERY_TOPIC_ID = "lesson16-mastery-v1";
 export const MULT_ZEROS_TOPIC_ID = "mult-zeros-v1";
 
-const TIMER = 8;
+const TIMER = 10;
 
 // -- Math helpers --
 function randInt(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; }
@@ -141,24 +143,13 @@ function MixedInput({ onSubmit, submitted }) {
           onMouseDown={e => { e.preventDefault(); if (textVal.trim()) onSubmit(textVal.trim()); }} disabled={submitted || !textVal.trim()}>OK</button>
       </div>
       <button className="btn btn-ghost btn-sm" style={{ width: "100%", fontSize: 18 }} onClick={() => setMode("visual")}>
-        Enter as mixed number &nbsp;<span style={{ fontFamily: "var(--mono)", fontWeight: 900 }}>2 -/-</span>
+        Enter as mixed number &nbsp;<span style={{ fontFamily: "var(--mono)", fontWeight: 900 }}>2 a/b</span>
       </button>
     </div>
   );
 }
 
 // - Activity 1: Multiplying with Zeros -
-function genMultZeros() {
-  const a = randInt(1, 5), k = randInt(1, 3);
-  const b = randInt(1, 3), m = randInt(0, 3);
-  if (k === 0 && m === 0) return genMultZeros();
-  const val1 = a * Math.pow(10, k);
-  const val2 = b * Math.pow(10, m);
-  const product = val1 * val2;
-  const explanation = `${a} x ${b} = ${a * b}, then add ${k + m} zero${k + m !== 1 ? "s" : ""}: ${a * b} + ${k + m} zeros = ${product}`;
-  return { val1, val2, product, a, k, b, m, explanation };
-}
-
 function MultZerosTutorial({ onStart }) {
   return (
     <div>
@@ -168,19 +159,19 @@ function MultZerosTutorial({ onStart }) {
         <div style={{ marginBottom: 12 }}>
           <div style={{ fontWeight: 600, marginBottom: 4 }}>Example 1: 20 x 300</div>
           <div>Step 1: Multiply 2 x 3 = 6</div>
-          <div>Step 2: Count zeros: 20 has 1 zero, 300 has 2 zeros - 3 zeros total</div>
+          <div>Step 2: Count zeros: 20 has 1 zero, 300 has 2 zeros, so 3 zeros total</div>
           <div style={{ color: "var(--green)", fontWeight: 700 }}>Answer: 6 followed by 3 zeros = 6,000</div>
         </div>
         <div style={{ marginBottom: 12 }}>
           <div style={{ fontWeight: 600, marginBottom: 4 }}>Example 2: 4 x 500</div>
           <div>Step 1: Multiply 4 x 5 = 20</div>
-          <div>Step 2: 500 has 2 zeros - add 2 zeros to 20</div>
+          <div>Step 2: 500 has 2 zeros, so add 2 zeros to 20</div>
           <div style={{ color: "var(--green)", fontWeight: 700 }}>Answer: 20 followed by 2 zeros = 2,000</div>
         </div>
         <div>
           <div style={{ fontWeight: 600, marginBottom: 4 }}>Example 3: 30 x 40</div>
           <div>Step 1: Multiply 3 x 4 = 12</div>
-          <div>Step 2: 30 has 1 zero, 40 has 1 zero - 2 zeros total</div>
+          <div>Step 2: 30 has 1 zero, 40 has 1 zero, so 2 zeros total</div>
           <div style={{ color: "var(--green)", fontWeight: 700 }}>Answer: 12 followed by 2 zeros = 1,200</div>
         </div>
       </div>
@@ -189,80 +180,14 @@ function MultZerosTutorial({ onStart }) {
   );
 }
 
-function MultZerosMastery({ onComplete }) {
-  const [showTutorial, setShowTutorial] = useState(true);
-  const [q, setQ] = useState(() => genMultZeros());
-  const [input, setInput] = useState("");
-  const [feedback, setFeedback] = useState(null);
-  const [streak, setStreak] = useState(0);
-  const [timeLeft, setTimeLeft] = useState(TIMER);
-  const timerRef = useRef(null);
-  const inputRef = useRef(null);
-
-  useEffect(() => {
-    if (showTutorial) return;
-    clearInterval(timerRef.current);
-    timerRef.current = setInterval(() => {
-      setTimeLeft(t => {
-        if (t <= 1) { clearInterval(timerRef.current); handleTimeout(); return 0; }
-        return t - 1;
-      });
-    }, 1000);
-    return () => clearInterval(timerRef.current);
-  }, [q, showTutorial]);
-
-  const handleTimeout = () => {
-    clearInterval(timerRef.current);
-    setFeedback({ correct: false, msg: `${q.val1} x ${q.val2} = ${q.product}\n${q.explanation}` });
-    setStreak(0);
-  };
-
-  const handleSubmit = () => {
-    clearInterval(timerRef.current);
-    const val = parseInt(input.replace(/,/g, "").trim());
-    const ok = val === q.product;
-    setFeedback({ correct: ok, msg: ok ? `${q.val1} x ${q.val2} = ${q.product}` : `${q.val1} x ${q.val2} = ${q.product}\n${q.explanation}` });
-    if (ok) { if (streak + 1 >= 3) { setTimeout(onComplete, 300); } else setStreak(s => s + 1); }
-    else setStreak(0);
-  };
-
-  const handleNext = () => {
-    setFeedback(null); setInput(""); setQ(genMultZeros()); setTimeLeft(TIMER);
-    setTimeout(() => inputRef.current?.focus(), 80);
-  };
-
-  if (showTutorial) return <MultZerosTutorial onStart={() => setShowTutorial(false)} />;
-
-  const pct = (timeLeft / TIMER) * 100;
-  const color = timeLeft <= 2 ? "var(--red)" : timeLeft <= 4 ? "var(--amber)" : "var(--green)";
-
-  return (
-    <div>
-      <div style={{ marginBottom: 12 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 20, color: "var(--text3)", marginBottom: 4 }}>
-          <span>Time</span><span style={{ fontWeight: 700, color }}>{timeLeft}s</span>
-        </div>
-        <div style={{ height: 6, background: "var(--surface2)", borderRadius: 99, overflow: "hidden" }}>
-          <div style={{ height: "100%", width: pct + "%", background: color, borderRadius: 99, transition: "width 0.9s linear" }} />
-        </div>
-      </div>
-      <div style={{ display: "flex", gap: 5, marginBottom: 14 }}>
-        {[0, 1, 2].map(i => <div key={i} style={{ width: 13, height: 13, borderRadius: "50%", background: i < streak ? "var(--green)" : "var(--surface2)", border: "2px solid " + (i < streak ? "var(--green)" : "var(--border2)") }} />)}
-        <span style={{ fontSize: 19, color: "var(--text3)", marginLeft: 6 }}>{streak}/3</span>
-      </div>
-      <KaTeXBlock expr={`${q.val1} \\times ${q.val2}`} />
-      {feedback ? (
-        <FeedbackBanner correct={feedback.correct} message={feedback.msg} onNext={handleNext} />
-      ) : (
-        <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
-          <input ref={inputRef} value={input} onChange={e => setInput(e.target.value)}
-            onKeyDown={e => e.key === "Enter" && input.trim() && handleSubmit()} placeholder="Enter product" autoFocus
-            style={{ textAlign: "center", fontSize: 22, fontFamily: "var(--mono)", fontWeight: 700, padding: "10px", width: 180 }} />
-          <button className="btn btn-primary" style={{ fontSize: 20, padding: "10px 20px" }} onClick={handleSubmit} disabled={!input.trim()}>OK</button>
-        </div>
-      )}
-    </div>
-  );
+function MultZerosMastery({ onComplete, timerDisabled = false }) {
+  // 10 new problems (1 correct each, +1 per miss) mixed with review; 10 seconds per question
+  const [started, setStarted] = useState(false);
+  const [newFacts] = useState(() => multZerosFacts(10));
+  const [reviewFacts] = useState(() => [...squareFacts(11, 20), ...cubeFacts(1, 10)]);
+  if (!started) return <MultZerosTutorial onStart={() => setStarted(true)} />;
+  return <FactDrill newFacts={newFacts} newNeeded={1} reviewFacts={reviewFacts} timer={TIMER} timerDisabled={timerDisabled}
+    reviewLabel="squares 11-20 and cubes 1-10" onDone={onComplete} />;
 }
 
 // - Problem generators -
@@ -388,7 +313,7 @@ function RowMixedInput({ value, onChange }) {
       <input value={value} onChange={e => onChange(e.target.value)} placeholder=""
         style={{ textAlign: "center", fontSize: 20, fontFamily: "var(--mono)", fontWeight: 700, padding: "6px 10px", flex: 1, borderRadius: "var(--radius-sm)", border: "1px solid var(--border)", background: "var(--surface)" }} />
       <button className="btn btn-ghost btn-sm" style={{ fontSize: 14, whiteSpace: "nowrap" }} onClick={() => setMode("visual")}>
-        <span style={{ fontFamily: "var(--mono)", fontWeight: 900 }}>2 -/-</span>
+        <span style={{ fontFamily: "var(--mono)", fontWeight: 900 }}>2 a/b</span>
       </button>
     </div>
   );
@@ -745,6 +670,9 @@ export default function Lesson16MasteryPlayer({ user, topic, onHome }) {
 // - Standalone Multiplying with Zeros Player -
 export function MultZerosPlayer({ user, topic, onHome }) {
   const topicId = topic?.id || MULT_ZEROS_TOPIC_ID;
+  useActivityTracking(user, MULT_ZEROS_TOPIC_ID, "Multiplying with Zeros");
+  const [timerDisabled, setTimerDisabled] = useState(user?.timerDisabled || false);
+  useEffect(() => { getUser(user.id).then(u => setTimerDisabled(!!u?.timerDisabled)).catch(() => {}); }, []);
   const [loading, setLoading] = useState(true);
   const [completed, setCompleted] = useState(false);
   useEffect(() => { getProgress(user.id, topicId).then(prog => { if (prog?.data?.completed) setCompleted(true); setLoading(false); }); }, []);
@@ -767,12 +695,12 @@ export function MultZerosPlayer({ user, topic, onHome }) {
             <div style={{ width: 40, height: 40, borderRadius: 12, background: "linear-gradient(135deg,var(--blue),var(--orange))", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20, fontWeight: 800, color: "#fff" }}>16</div>
             <div>
               <div style={{ fontWeight: 800, fontSize: 22 }}>Multiplying with Zeros</div>
-              <div style={{ fontSize: 20, color: "var(--text3)" }}>8-second timed drill, 3 in a row</div>
+              <div style={{ fontSize: 20, color: "var(--text3)" }}>10 seconds per question, with review</div>
             </div>
           </div>
           <button className="btn btn-ghost btn-sm" onClick={onHome}>Back</button>
         </div>
-        <div className="card"><MultZerosMastery onComplete={handleComplete} /></div>
+        <div className="card"><MultZerosMastery timerDisabled={timerDisabled} onComplete={handleComplete} /></div>
       </div>
     </div>
   );
