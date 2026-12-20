@@ -1,10 +1,12 @@
 import { useState, useEffect, useRef } from "react";
-import { saveProgress as fbSaveProgress, getProgress } from "./core/firebase";
+import { saveProgress as fbSaveProgress, getProgress, getUser } from "./core/firebase";
+import useActivityTracking from "./core/useActivityTracking";
+import FactDrill, { fractionFacts, FRACTION_SETS, mentalMathReview } from "./FactDrill";
 
 export const LESSON20_MASTERY_TOPIC_ID = "lesson20-mastery-v1";
 export const DEC_CONV_DRILL_TOPIC_ID = "dec-conv-drill-v1";
 
-const TIMER = 5;
+const TIMER = 10;
 
 // -- Math helpers --
 function randInt(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; }
@@ -96,113 +98,17 @@ function DecConvMemorize({ onDone }) {
   );
 }
 
-function DecConvDrill({ onComplete }) {
+function DecConvDrill({ onComplete, timerDisabled = false }) {
+  // Memorize, then a timed drill mixing these fractions (2 correct each) with review of all
+  // mental math since perfect squares (1 correct each), then one last pass over these fractions.
   const [phase, setPhase] = useState("memorize");
-  const [needed, setNeeded] = useState({ 0: 2, 1: 2, 2: 2, 3: 2 });
-  const [correct, setCorrect] = useState({ 0: 0, 1: 0, 2: 0, 3: 0 });
-  const [reviewNeeded, setReviewNeeded] = useState({ 0: 1, 1: 1, 2: 1, 3: 1 });
-  const [reviewCorrect, setReviewCorrect] = useState({ 0: 0, 1: 0, 2: 0, 3: 0 });
-  const [currentIdx, setCurrentIdx] = useState(0);
-  const [input, setInput] = useState("");
-  const [feedback, setFeedback] = useState(null);
-  const [timeLeft, setTimeLeft] = useState(TIMER);
-  const timerRef = useRef(null);
-  const inputRef = useRef(null);
-
-  const getRemaining = (ph, cor, nee) =>
-    Object.keys(nee).filter(k => (cor[k] || 0) < (nee[k] || 0)).map(Number);
-
-  useEffect(() => {
-    if (phase === "memorize") return;
-    const cor = phase === "drill" ? correct : reviewCorrect;
-    const nee = phase === "drill" ? needed : reviewNeeded;
-    const rem = getRemaining(phase, cor, nee);
-    if (rem.length === 0) {
-      if (phase === "drill") { setPhase("review"); setCurrentIdx(randInt(0, 3)); return; }
-      setTimeout(onComplete, 300); return;
-    }
-    clearInterval(timerRef.current);
-    setTimeLeft(TIMER);
-    timerRef.current = setInterval(() => {
-      setTimeLeft(t => {
-        if (t <= 1) { clearInterval(timerRef.current); handleTimeout(); return 0; }
-        return t - 1;
-      });
-    }, 1000);
-    return () => clearInterval(timerRef.current);
-  }, [currentIdx, phase, JSON.stringify(correct), JSON.stringify(reviewCorrect)]);
-
-  const handleTimeout = () => {
-    clearInterval(timerRef.current);
-    const cv = CONVERSIONS[currentIdx];
-    setFeedback({ correct: false, correctAns: cv.display });
-    if (phase === "drill") setNeeded(prev => ({ ...prev, [currentIdx]: (prev[currentIdx] || 2) + 1 }));
-    else setReviewNeeded(prev => ({ ...prev, [currentIdx]: (prev[currentIdx] || 1) + 1 }));
-  };
-
-  const handleSubmit = () => {
-    clearInterval(timerRef.current);
-    const cv = CONVERSIONS[currentIdx];
-    const ok = decOk(input, cv.dec);
-    setFeedback({ correct: ok, correctAns: cv.display });
-    if (ok) {
-      if (phase === "drill") setCorrect(prev => ({ ...prev, [currentIdx]: (prev[currentIdx] || 0) + 1 }));
-      else setReviewCorrect(prev => ({ ...prev, [currentIdx]: (prev[currentIdx] || 0) + 1 }));
-    } else {
-      if (phase === "drill") setNeeded(prev => ({ ...prev, [currentIdx]: (prev[currentIdx] || 2) + 1 }));
-      else setReviewNeeded(prev => ({ ...prev, [currentIdx]: (prev[currentIdx] || 1) + 1 }));
-    }
-  };
-
-  const handleNext = () => {
-    setFeedback(null); setInput("");
-    const cor = phase === "drill" ? correct : reviewCorrect;
-    const nee = phase === "drill" ? needed : reviewNeeded;
-    const rem = getRemaining(phase, cor, nee).filter(k => k !== currentIdx || (cor[currentIdx] || 0) + (feedback?.correct ? 1 : 0) < (nee[currentIdx] || 0));
-    if (rem.length === 0) return;
-    setCurrentIdx(randChoice(rem));
-    setTimeout(() => inputRef.current?.focus(), 80);
-  };
-
-  if (phase === "memorize") return <DecConvMemorize onDone={() => { setPhase("drill"); setCurrentIdx(randInt(0, 3)); }} />;
-
-  const pct = (timeLeft / TIMER) * 100;
-  const color = timeLeft <= 2 ? "var(--red)" : timeLeft <= 3 ? "var(--amber)" : "var(--green)";
-  const cv = CONVERSIONS[currentIdx];
-  const cor = phase === "drill" ? correct : reviewCorrect;
-  const nee = phase === "drill" ? needed : reviewNeeded;
-  const doneCount = Object.keys(nee).filter(k => (cor[k] || 0) >= (nee[k] || 0)).length;
-
-  return (
-    <div>
-      <div style={{ fontSize: 19, color: "var(--text3)", marginBottom: 10, fontWeight: 700 }}>
-        {phase === "review" ? "Review: 1 correct each" : "Drill: 2 correct each"} -- {doneCount}/4 mastered
-      </div>
-      <div style={{ marginBottom: 10 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 20, color: "var(--text3)", marginBottom: 4 }}>
-          <span>Time</span><span style={{ fontWeight: 700, color }}>{timeLeft}s</span>
-        </div>
-        <div style={{ height: 6, background: "var(--surface2)", borderRadius: 99, overflow: "hidden" }}>
-          <div style={{ height: "100%", width: pct + "%", background: color, borderRadius: 99, transition: "width 0.9s linear" }} />
-        </div>
-      </div>
-      <KaTeXBlock expr={`${cv.latex} = ?`} />
-      {feedback ? (
-        <div style={{ textAlign: "center", marginTop: 10 }}>
-          <div style={{ fontSize: 22, fontWeight: 800, color: feedback.correct ? "var(--green)" : "var(--red)", marginBottom: 10 }}>{feedback.correct ? "Correct!" : "Incorrect"}</div>
-          {!feedback.correct && <div style={{ fontSize: 20, color: "var(--text2)", marginBottom: 14, fontFamily: "var(--mono)", fontWeight: 700 }}>Answer: {feedback.correctAns}</div>}
-          <button className="btn btn-primary" style={{ width: "100%", fontSize: 20 }} onClick={handleNext}>Next</button>
-        </div>
-      ) : (
-        <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
-          <input ref={inputRef} value={input} onChange={e => setInput(e.target.value)}
-            onKeyDown={e => e.key === "Enter" && input.trim() && handleSubmit()} placeholder="decimal" autoFocus
-            style={{ textAlign: "center", fontSize: 22, fontFamily: "var(--mono)", fontWeight: 700, padding: "10px", width: 180 }} />
-          <button className="btn btn-primary" style={{ fontSize: 20, padding: "10px 20px" }} onClick={handleSubmit} disabled={!input.trim()}>OK</button>
-        </div>
-      )}
-    </div>
-  );
+  const [newFacts] = useState(() => fractionFacts(FRACTION_SETS[20]));
+  const [review] = useState(() => mentalMathReview(20));
+  if (phase === "memorize") return <DecConvMemorize onDone={() => setPhase("drill")} />;
+  if (phase === "drill") return <FactDrill key="drill" newFacts={newFacts} reviewFacts={review.facts} timer={TIMER}
+    timerDisabled={timerDisabled} reviewLabel={review.label} onDone={() => setPhase("final")} />;
+  return <FactDrill key="final" title="Final check: each fraction once more" newFacts={newFacts} newNeeded={1} timer={TIMER}
+    timerDisabled={timerDisabled} onDone={onComplete} />;
 }
 
 // - Activity 2: Writing Ratios (streak 3, 2 problems per set) -
@@ -536,6 +442,9 @@ export default function Lesson20MasteryPlayer({ user, topic, onHome }) {
 // - Standalone Decimal Conversion Drill -
 export function DecConvDrillPlayer({ user, topic, onHome }) {
   const topicId = topic?.id || DEC_CONV_DRILL_TOPIC_ID;
+  useActivityTracking(user, DEC_CONV_DRILL_TOPIC_ID, "Decimal Conversions: 1/20, 1/25, 1/50, 1/100");
+  const [timerDisabled, setTimerDisabled] = useState(user?.timerDisabled || false);
+  useEffect(() => { getUser(user.id).then(u => setTimerDisabled(!!u?.timerDisabled)).catch(() => {}); }, []);
   const [loading, setLoading] = useState(true);
   const [completed, setCompleted] = useState(false);
   useEffect(() => { getProgress(user.id, topicId).then(prog => { if (prog?.data?.completed) setCompleted(true); setLoading(false); }); }, []);
@@ -558,12 +467,12 @@ export function DecConvDrillPlayer({ user, topic, onHome }) {
             <div style={{ width: 40, height: 40, borderRadius: 12, background: "linear-gradient(135deg,var(--blue),var(--orange))", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20, fontWeight: 800, color: "#fff" }}>20</div>
             <div>
               <div style={{ fontWeight: 800, fontSize: 22 }}>Decimal Conversions: 1/20, 1/25, 1/50, 1/100</div>
-              <div style={{ fontSize: 20, color: "var(--text3)" }}>Memorize then drill: 5s timer, 2 correct each</div>
+              <div style={{ fontSize: 20, color: "var(--text3)" }}>Memorize, then 10 seconds per question, with review</div>
             </div>
           </div>
           <button className="btn btn-ghost btn-sm" onClick={onHome}>Back</button>
         </div>
-        <div className="card"><DecConvDrill onComplete={handleComplete} /></div>
+        <div className="card"><DecConvDrill timerDisabled={timerDisabled} onComplete={handleComplete} /></div>
       </div>
     </div>
   );

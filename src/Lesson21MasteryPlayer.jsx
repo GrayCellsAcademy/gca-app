@@ -1,10 +1,12 @@
 import { useState, useEffect, useRef } from "react";
-import { saveProgress as fbSaveProgress, getProgress } from "./core/firebase";
+import { saveProgress as fbSaveProgress, getProgress, getUser } from "./core/firebase";
+import useActivityTracking from "./core/useActivityTracking";
+import FactDrill, { fractionFacts, FRACTION_SETS, mentalMathReview } from "./FactDrill";
 
 export const LESSON21_MASTERY_TOPIC_ID = "lesson21-mastery-v1";
 export const REP_DEC_DRILL_TOPIC_ID = "rep-dec-drill-v1";
 
-const TIMER = 5;
+const TIMER = 10;
 
 // -- Math helpers --
 function randInt(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; }
@@ -127,145 +129,17 @@ function RepDecMemorize({ onDone }) {
   );
 }
 
-function RepDecDrill({ onComplete }) {
+function RepDecDrill({ onComplete, timerDisabled = false }) {
+  // Memorize, then a timed drill mixing these fractions (2 correct each) with review of all
+  // mental math since perfect squares (1 correct each), then one last pass over these fractions.
   const [phase, setPhase] = useState("memorize");
-  const [needed, setNeeded] = useState({ 0: 2, 1: 2, 2: 2 });
-  const [correct, setCorrect] = useState({ 0: 0, 1: 0, 2: 0 });
-  const [reviewNeeded, setReviewNeeded] = useState({ 0: 1, 1: 1, 2: 1 });
-  const [reviewCorrect, setReviewCorrect] = useState({ 0: 0, 1: 0, 2: 0 });
-  const [currentIdx, setCurrentIdx] = useState(0);
-  const [input, setInput] = useState("");
-  const [rep, setRep] = useState(null);           // {s,e}: digits under the bar
-  const [feedback, setFeedback] = useState(null);
-  const [timeLeft, setTimeLeft] = useState(TIMER);
-  const timerRef = useRef(null);
-  const inputRef = useRef(null);
-
-  const getRemaining = (cor, nee) => Object.keys(nee).filter(k => (cor[k] || 0) < (nee[k] || 0)).map(Number);
-
-  useEffect(() => {
-    if (phase === "memorize") return;
-    const cor = phase === "drill" ? correct : reviewCorrect;
-    const nee = phase === "drill" ? needed : reviewNeeded;
-    const rem = getRemaining(cor, nee);
-    if (rem.length === 0) {
-      if (phase === "drill") { setPhase("review"); setCurrentIdx(randInt(0, 2)); return; }
-      setTimeout(onComplete, 300); return;
-    }
-    clearInterval(timerRef.current); setTimeLeft(TIMER);
-    timerRef.current = setInterval(() => {
-      setTimeLeft(t => { if (t <= 1) { clearInterval(timerRef.current); handleTimeout(); return 0; } return t - 1; });
-    }, 1000);
-    return () => clearInterval(timerRef.current);
-  }, [currentIdx, phase, JSON.stringify(correct), JSON.stringify(reviewCorrect)]);
-
-  const handleTimeout = () => {
-    clearInterval(timerRef.current);
-    setFeedback({ correct: false, display: DRILL_CONVS[currentIdx].display });
-    if (phase === "drill") setNeeded(prev => ({ ...prev, [currentIdx]: (prev[currentIdx] || 2) + 1 }));
-    else setReviewNeeded(prev => ({ ...prev, [currentIdx]: (prev[currentIdx] || 1) + 1 }));
-  };
-
-  // Bar button: bar the highlighted digits; with nothing highlighted, bar the last digit.
-  // Pressing it again with nothing highlighted removes the bar.
-  const applyBar = () => {
-    const el = inputRef.current; if (!el) return;
-    const s = el.selectionStart, e = el.selectionEnd;
-    if (s != null && e != null && s < e) {
-      if (/^\d+$/.test(input.slice(s, e))) setRep({ s, e });
-      return;
-    }
-    if (rep) { setRep(null); return; }
-    if (/\d$/.test(input)) setRep({ s: input.length - 1, e: input.length });
-  };
-
-  const handleSubmit = () => {
-    if (feedback) return;
-    clearInterval(timerRef.current);
-    const cv = DRILL_CONVS[currentIdx];
-    const barred = rep ? input.slice(0, rep.s) + "[" + input.slice(rep.s, rep.e) + "]" + input.slice(rep.e) : input;
-    const ok = gradeRepDrillInput(barred, cv);
-    setFeedback({ correct: ok, display: cv.display });
-    if (ok) {
-      if (phase === "drill") setCorrect(prev => ({ ...prev, [currentIdx]: (prev[currentIdx] || 0) + 1 }));
-      else setReviewCorrect(prev => ({ ...prev, [currentIdx]: (prev[currentIdx] || 0) + 1 }));
-    } else {
-      if (phase === "drill") setNeeded(prev => ({ ...prev, [currentIdx]: (prev[currentIdx] || 2) + 1 }));
-      else setReviewNeeded(prev => ({ ...prev, [currentIdx]: (prev[currentIdx] || 1) + 1 }));
-    }
-  };
-
-  const handleNext = () => {
-    setFeedback(null); setInput(""); setRep(null);
-    const cor = phase === "drill" ? correct : reviewCorrect;
-    const nee = phase === "drill" ? needed : reviewNeeded;
-    const rem = getRemaining(cor, nee);
-    if (rem.length === 0) return;
-    setCurrentIdx(randChoice(rem));
-    setTimeout(() => inputRef.current?.focus(), 80);
-  };
-
-  if (phase === "memorize") return <RepDecMemorize onDone={() => { setPhase("drill"); setCurrentIdx(randInt(0, 2)); }} />;
-
-  const pct = (timeLeft / TIMER) * 100;
-  const col = timeLeft <= 2 ? "var(--red)" : timeLeft <= 3 ? "var(--amber)" : "var(--green)";
-  const cv = DRILL_CONVS[currentIdx];
-  const cor = phase === "drill" ? correct : reviewCorrect;
-  const nee = phase === "drill" ? needed : reviewNeeded;
-  const doneCount = Object.keys(nee).filter(k => (cor[k] || 0) >= (nee[k] || 0)).length;
-
-  return (
-    <div>
-      <div style={{ fontSize: 19, color: "var(--text3)", marginBottom: 10, fontWeight: 700 }}>
-        {phase === "review" ? "Review: 1 correct each" : "Drill: 2 correct each"} -- {doneCount}/{DRILL_CONVS.length} mastered
-      </div>
-      <div style={{ marginBottom: 10 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 20, color: "var(--text3)", marginBottom: 4 }}>
-          <span>Time</span><span style={{ fontWeight: 700, color: col }}>{timeLeft}s</span>
-        </div>
-        <div style={{ height: 6, background: "var(--surface2)", borderRadius: 99, overflow: "hidden" }}>
-          <div style={{ height: "100%", width: pct + "%", background: col, borderRadius: 99, transition: "width 0.9s linear" }} />
-        </div>
-      </div>
-      <KaTeXBlock expr={`${cv.latex} = ?`} />
-      <div style={{ fontSize: 17, color: "var(--text3)", marginBottom: 10, textAlign: "center" }}>
-        Type the digits once, then press the{" "}
-        <span style={{ fontFamily: "var(--mono)", fontWeight: 900, display: "inline-block", lineHeight: 1.1, ...barStyle }}>abc</span>{" "}
-        button to put the bar over the last digit (or highlight the digits to bar first).
-      </div>
-      {feedback ? (
-        <div style={{ textAlign: "center", marginTop: 10 }}>
-          <div style={{ fontSize: 22, fontWeight: 800, color: feedback.correct ? "var(--green)" : "var(--red)", marginBottom: 10 }}>{feedback.correct ? "Correct!" : "Incorrect"}</div>
-          {!feedback.correct && <div style={{ fontSize: 20, color: "var(--text2)", marginBottom: 14 }}>Answer: <KaTeX expr={feedback.display} /></div>}
-          <button className="btn btn-primary" style={{ width: "100%", fontSize: 20 }} onClick={handleNext}>Next</button>
-        </div>
-      ) : (
-        <div>
-          <div style={{ display: "flex", gap: 8, justifyContent: "center", alignItems: "center" }}>
-            <input ref={inputRef} value={input} maxLength={10}
-              onChange={e => { setInput(e.target.value.replace(/[^0-9.]/g, "")); setRep(null); }}
-              onKeyDown={e => e.key === "Enter" && input.trim() && handleSubmit()}
-              inputMode="decimal" autoFocus
-              style={{ textAlign: "center", fontSize: 22, fontFamily: "var(--mono)", fontWeight: 700, padding: "10px", width: 160, minWidth: 0 }} />
-            <button type="button" title="Mark repeating digits"
-              onMouseDown={e => e.preventDefault()} onClick={applyBar}
-              style={{ padding: "10px 14px", fontSize: 20, fontFamily: "var(--mono)", fontWeight: 900,
-                border: "2px solid " + (rep ? "var(--blue)" : "var(--border2)"), borderRadius: "var(--radius-sm)",
-                background: rep ? "rgba(59,130,246,0.15)" : "var(--surface)", color: "var(--text)", cursor: "pointer" }}>
-              <span style={barStyle}>abc</span>
-            </button>
-            <button className="btn btn-primary" style={{ fontSize: 20, padding: "10px 20px" }}
-              onMouseDown={e => { e.preventDefault(); if (input.trim()) handleSubmit(); }} disabled={!input.trim()}>OK</button>
-          </div>
-          {rep && (
-            <div style={{ textAlign: "center", marginTop: 8, fontSize: 24, fontWeight: 800, color: "var(--blue)" }}>
-              Your answer: <TypedNum text={input} rep={rep} />
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
+  const [newFacts] = useState(() => fractionFacts(FRACTION_SETS[21]));
+  const [review] = useState(() => mentalMathReview(21));
+  if (phase === "memorize") return <RepDecMemorize onDone={() => setPhase("drill")} />;
+  if (phase === "drill") return <FactDrill key="drill" newFacts={newFacts} reviewFacts={review.facts} timer={TIMER}
+    timerDisabled={timerDisabled} reviewLabel={review.label} onDone={() => setPhase("final")} />;
+  return <FactDrill key="final" title="Final check: each fraction once more" newFacts={newFacts} newNeeded={1} timer={TIMER}
+    timerDisabled={timerDisabled} onDone={onComplete} />;
 }
 
 // - Pools -
@@ -487,6 +361,9 @@ export default function Lesson21MasteryPlayer({ user, topic, onHome }) {
 // - Standalone Repeating Decimal Drill -
 export function RepDecDrillPlayer({ user, topic, onHome }) {
   const topicId = topic?.id || REP_DEC_DRILL_TOPIC_ID;
+  useActivityTracking(user, REP_DEC_DRILL_TOPIC_ID, "Repeating Decimals: 1/3, 1/6, 1/9");
+  const [timerDisabled, setTimerDisabled] = useState(user?.timerDisabled || false);
+  useEffect(() => { getUser(user.id).then(u => setTimerDisabled(!!u?.timerDisabled)).catch(() => {}); }, []);
   const [loading, setLoading] = useState(true);
   const [completed, setCompleted] = useState(false);
   useEffect(() => { getProgress(user.id, topicId).then(prog => { if (prog?.data?.completed) setCompleted(true); setLoading(false); }); }, []);
@@ -509,12 +386,12 @@ export function RepDecDrillPlayer({ user, topic, onHome }) {
             <div style={{ width: 40, height: 40, borderRadius: 12, background: "linear-gradient(135deg,var(--blue),var(--orange))", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20, fontWeight: 800, color: "#fff" }}>21</div>
             <div>
               <div style={{ fontWeight: 800, fontSize: 22 }}>Repeating Decimals: 1/3, 1/6, 1/9</div>
-              <div style={{ fontSize: 20, color: "var(--text3)" }}>Memorize then drill: 5s timer, 2 correct each</div>
+              <div style={{ fontSize: 20, color: "var(--text3)" }}>Memorize, then 10 seconds per question, with review</div>
             </div>
           </div>
           <button className="btn btn-ghost btn-sm" onClick={onHome}>Back</button>
         </div>
-        <div className="card"><RepDecDrill onComplete={handleComplete} /></div>
+        <div className="card"><RepDecDrill timerDisabled={timerDisabled} onComplete={handleComplete} /></div>
       </div>
     </div>
   );
