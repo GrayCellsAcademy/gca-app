@@ -5,9 +5,9 @@ import {
   updateAssignment, batchUpdateAssignments, saveCategories, getClassProgress,
   normalizeAssignments, calculateGrade, gradeToLetter,
   resetStudentProgress, resetClassProgress, getStudentActivity,
-  updateUser, archiveClass, saveScheduleToClass,
+  updateUser, archiveClass, saveScheduleToClass, setClassCourse,
 } from "../core/firebase";
-import { getPublishedTopics, getTopic } from "../registry";
+import { getPublishedTopics, getTopic, COURSES, classCourse, courseName } from "../registry";
 
 //  Helpers 
 function uid4() { return Math.random().toString(36).slice(2, 6); }
@@ -162,7 +162,7 @@ function SchedulePanel({ cls, onUpdate }) {
     }
     setStatus("Working...");
     try {
-      const published = getPublishedTopics();
+      const published = getPublishedTopics(classCourse(cls));
       const classworks = published
         .filter(t => /^Classwork \d+/.test(t.title) && !t.title.includes("Extra Credit"))
         .sort((a, b) => (extractNum(a.title) || 0) - (extractNum(b.title) || 0));
@@ -966,8 +966,16 @@ function ClassPanel({ cls, onUpdate, onArchive }) {
   const [dragIdx, setDragIdx] = useState(null);
   const [dragOverIdx, setDragOverIdx] = useState(null); // { topicId, topicTitle, uid, name } or { topicId, topicTitle, all: true }
 
-  const publishedTopics = getPublishedTopics();
+  const publishedTopics = getPublishedTopics(classCourse(cls));
   const assignments = normalizeAssignments(cls.assignedTopics);
+  const [courseMsg, setCourseMsg] = useState("");
+  const handleCourseChange = async (course) => {
+    if (course === classCourse(cls)) return;
+    if (assignments.length && !window.confirm("Change this class to " + courseName(course) + "? Assignments already in the class stay; only " + courseName(course) + " topics will be offered from now on.")) return;
+    await setClassCourse(cls.id, course);
+    setCourseMsg("Course changed to " + courseName(course) + ".");
+    onUpdate();
+  };
   const assignedIds = assignments.map(a => a.topicId);
   const unassignedTopics = publishedTopics.filter(t => !assignedIds.includes(t.id));
 
@@ -1077,7 +1085,10 @@ function ClassPanel({ cls, onUpdate, onArchive }) {
       {/* Header */}
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "pointer", flexWrap: "wrap", gap: 10 }} onClick={toggle}>
         <div>
-          <h3 style={{ fontSize: 20, fontWeight: 800, marginBottom: 2 }}>{cls.name}</h3>
+          <h3 style={{ fontSize: 20, fontWeight: 800, marginBottom: 2 }}>
+            {cls.name}
+            <span style={{ marginLeft: 10, fontSize: 16, fontWeight: 700, color: "var(--blue)", background: "rgba(27,143,255,0.12)", border: "1px solid rgba(27,143,255,0.35)", borderRadius: 999, padding: "2px 10px", verticalAlign: "middle" }}>{courseName(classCourse(cls))}</span>
+          </h3>
           <div style={{ color: "var(--text2)", fontSize: 20 }}>
             Password: <strong style={{ color: "var(--text)" }}>{cls.password}</strong>
             {"  "}{cls.studentIds?.length || 0} student{cls.studentIds?.length !== 1 ? "s" : ""}
@@ -1097,6 +1108,16 @@ function ClassPanel({ cls, onUpdate, onArchive }) {
 
       {expanded && (
         <div style={{ marginTop: 20 }} onClick={e => e.stopPropagation()}>
+
+          {/* Course */}
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14, flexWrap: "wrap", fontSize: 19, color: "var(--text2)" }}>
+            <span>Course:</span>
+            <select value={classCourse(cls)} onChange={e => handleCourseChange(e.target.value)} style={{ fontSize: 19, padding: "4px 8px" }}>
+              {COURSES.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+            <span style={{ color: "var(--text3)" }}>Only this course's topics are offered for this class.</span>
+            {courseMsg && <span style={{ color: "var(--green)" }}>{courseMsg}</span>}
+          </div>
 
           {/* Tab bar */}
           <div style={{ display: "flex", gap: 4, background: "var(--bg2)", borderRadius: "var(--radius)", padding: 4, marginBottom: 20, width: "fit-content" }}>
@@ -1220,6 +1241,7 @@ export default function TeacherHome({ user, onLogout, onLiveSession }) {
   const [showCreate, setShowCreate] = useState(false);
   const [newName, setNewName] = useState("");
   const [newPass, setNewPass] = useState("");
+  const [newCourse, setNewCourse] = useState("019");
   const [createErr, setCreateErr] = useState("");
 
   const [showArchived, setShowArchived] = useState(false);
@@ -1235,7 +1257,7 @@ export default function TeacherHome({ user, onLogout, onLiveSession }) {
   const handleCreate = async () => {
     if (!newName.trim() || !newPass.trim()) { setCreateErr("Please fill in both fields."); return; }
     setCreateErr("");
-    await createClass(newName.trim(), newPass.trim(), user.id);
+    await createClass(newName.trim(), newPass.trim(), user.id, newCourse);
     setNewName(""); setNewPass(""); setShowCreate(false);
     loadClasses();
   };
@@ -1275,6 +1297,12 @@ export default function TeacherHome({ user, onLogout, onLiveSession }) {
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 14 }}>
               <input value={newName} onChange={e => setNewName(e.target.value)} placeholder="Class name (e.g. Period 3)" />
               <input value={newPass} onChange={e => setNewPass(e.target.value)} placeholder="Class password" />
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14, fontSize: 19, color: "var(--text2)" }}>
+              <span>Course:</span>
+              <select value={newCourse} onChange={e => setNewCourse(e.target.value)} style={{ fontSize: 19, padding: "6px 10px" }}>
+                {COURSES.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
             </div>
             <div style={{ display: "flex", gap: 10 }}>
               <button className="btn btn-primary" onClick={handleCreate}>Create Class</button>

@@ -430,6 +430,7 @@ export const TOPICS = {
   },
   "semester-survey-fall2026-v1": {
     id: "semester-survey-fall2026-v1",
+    course: "all",
     title: "End-of-Semester Survey",
     description: "Nine short questions about the warmups, classwork, extra credit and the GCA website.",
     subject: "math", gradeLevel: "6+", icon: "", type: "mastery", status: "published", order: 49,
@@ -753,5 +754,15 @@ export const TOPICS = {
 };
 
 export function getTopic(id) { return TOPICS[id] || null; }
-export function getPublishedTopics() { return Object.values(TOPICS).filter(t => t.status === "published"); }
+// Courses. A topic with no course belongs to FNMT 019; course "all" shows in every course.
+export const COURSES = [
+  { id: "019", name: "FNMT 019" },
+  { id: "141", name: "FNMT 141" },
+];
+export const DEFAULT_COURSE = "019";
+export function topicCourse(t) { return (t && t.course) || DEFAULT_COURSE; }
+export function classCourse(cls) { return (cls && cls.course) || DEFAULT_COURSE; }
+export function courseName(id) { const c = COURSES.find(x => x.id === id); return c ? c.name : "FNMT " + id; }
+export function topicInCourse(t, course) { return !course || (t && t.course === "all") || topicCourse(t) === course; }
+export function getPublishedTopics(course) { return Object.values(TOPICS).filter(t => t.status === "published" && topicInCourse(t, course)); }
 export function getAllTopics() { return Object.values(TOPICS); }

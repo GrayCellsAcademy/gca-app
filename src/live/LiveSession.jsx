@@ -1,6 +1,7 @@
 ﻿import { useState, useEffect, useRef } from "react";
 import { setDoc, doc, onSnapshot, collection, query, where } from "firebase/firestore";
 import { db, getTeacherClasses, onSessionChange } from "../core/firebase";
+import { COURSES, classCourse } from "../registry";
 import Lesson01Session, { Lesson01TeacherView, Lesson01StudentView } from "../Lesson01Session";
 import Lesson02Session, { Lesson02TeacherView, Lesson02StudentView } from "../Lesson02Session";
 import Lesson03Session, { Lesson03TeacherView, Lesson03StudentView } from "../Lesson03Session";
@@ -47,6 +48,16 @@ export default function LiveSession({ user, onHome }) {
   const [joinCode, setJoinCode] = useState("");
   const [joinError, setJoinError] = useState("");
   const [joining, setJoining] = useState(false);
+  const [liveCourse, setLiveCourse] = useState("019");
+
+  // Default the lesson list to the course of the teacher's active classes
+  useEffect(() => {
+    if (user.role !== "teacher") return;
+    getTeacherClasses(user.id).then(cls => {
+      const active = cls.filter(c => !c.archived).map(classCourse);
+      if (active.length && !active.includes("019")) setLiveCourse(active[0]);
+    }).catch(() => {});
+  }, [user.id, user.role]);
 
   useEffect(() => {
     if (!sessionId) return;
@@ -262,6 +273,19 @@ export default function LiveSession({ user, onHome }) {
           )}
 
           {user.role === "teacher" && (
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {COURSES.map(c => (
+                <button key={c.id} onClick={() => setLiveCourse(c.id)}
+                  className={"btn btn-sm " + (liveCourse === c.id ? "btn-primary" : "btn-ghost")}>{c.name}</button>
+              ))}
+            </div>
+          )}
+          {user.role === "teacher" && liveCourse !== "019" && (
+            <div className="card" style={{ textAlign: "center", color: "var(--text2)", fontSize: 20 }}>
+              No live lessons for this course yet.
+            </div>
+          )}
+          {user.role === "teacher" && liveCourse === "019" && (
             <>
                   <div className="card" onClick={() => setView("lesson01")}
                     style={{ cursor: "pointer", display: "flex", alignItems: "center", gap: 16 }}>

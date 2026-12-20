@@ -88,10 +88,10 @@ export async function deleteUser(uid) {
 }
 
 //  Classes 
-export async function createClass(name, password, teacherId) {
+export async function createClass(name, password, teacherId, course = "019") {
   const classId = "cls_" + Date.now().toString(36);
   await setDoc(doc(db, "classes", classId), {
-    id: classId, name, password, teacherId,
+    id: classId, name, password, teacherId, course,
     studentIds: [],
     assignedTopics: [],
     categories: [{ id: "warmup", name: "Warmup", weight: 5, defaultPoints: null, defaultAllowLate: null, defaultLatePenalty: null }, { id: "classwork", name: "Classwork", weight: 15, defaultPoints: null, defaultAllowLate: null, defaultLatePenalty: null }, { id: "mentalmath", name: "Mental Math", weight: 15, defaultPoints: null, defaultAllowLate: null, defaultLatePenalty: null }, { id: "exams", name: "Exams", weight: 45, defaultPoints: null, defaultAllowLate: null, defaultLatePenalty: null }, { id: "aleks", name: "ALEKS", weight: 20, defaultPoints: null, defaultAllowLate: null, defaultLatePenalty: null }],
@@ -112,6 +112,10 @@ export async function getTeacherClasses(teacherId) {
   const q = query(collection(db, "classes"), where("teacherId", "==", teacherId));
   const snap = await getDocs(q);
   return snap.docs.map(d => d.data());
+}
+
+export async function setClassCourse(classId, course) {
+  await updateDoc(doc(db, "classes", classId), { course });
 }
 
 export async function archiveClass(classId, archived) {
